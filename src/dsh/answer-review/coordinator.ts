@@ -156,7 +156,7 @@ export class AnswerReviewCoordinator {
       const config = await this.decisions.bind(binding.requestId, signal)
       const completeness = config.provider === 'laya-coreml' ? config['laya-coreml']?.protocol === 'v1' ? 'unverified_v1' : 'strict_preflight' : 'host_complete'
       const grounding = config.groundingReview
-      const paired = grounding && grounding.mode !== 'legacy'
+      const paired = grounding && grounding.mode !== 'legacy' && input.batch.questions.some(q => q.id === 'grounding')
         ? groundingPairs(input.batch.state.answer, binding.agent.session.snapshotEvents(), binding.turn, entry.startSeq, input.answerSeq) : undefined
       const baseBatch = grounding?.mode === 'candidate'
         ? { ...input.batch, questions: input.batch.questions.filter(q => q.id !== 'grounding') } : input.batch

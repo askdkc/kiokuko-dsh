@@ -19,14 +19,14 @@ import { serveLaya, layaV1Reply } from '../helpers/laya.js'
 
 const packageRoot = process.env.KIOKUKO_DSH_PACKAGE_ROOT
 if (process.env.KIOKUKO_REQUIRE_DSH_NATIVE === '1' && !packageRoot) throw new Error('Answer review coverage requires the pinned native DSH package runtime')
-for (const host of ['full', 'core'] as const) for (const scenario of ['finding','tool-evidence','paired-candidate','paired-shadow','no-finding','unavailable','off','superseded','queued-superseded','claimed-superseded','cancelled'] as const) test(`native ${host}: answer review ${scenario}`, {
+for (const host of ['full', 'core'] as const) for (const scenario of ['finding','tool-evidence','oversized-log','paired-candidate','paired-shadow','no-finding','unavailable','off','superseded','queued-superseded','claimed-superseded','cancelled'] as const) test(`native ${host}: answer review ${scenario}`, {
   skip: !packageRoot ? 'requires pinned native DSH package runtime' : false, timeout: 30000,
 }, async t => {
   const paired = scenario === 'paired-candidate' || scenario === 'paired-shadow'
   const newRequest = scenario === 'superseded' || scenario === 'queued-superseded' || scenario === 'claimed-superseded'
   const originalRequest = 'Look up the sum of two plus two using verify_sum. Explain the result.'
   const followupRequest = 'Research addition using verify_sum.'
-  const correction = scenario === 'finding' || scenario === 'tool-evidence' || scenario === 'paired-candidate'
+  const correction = scenario === 'finding' || scenario === 'tool-evidence' || scenario === 'oversized-log' || scenario === 'paired-candidate'
   const [cordis,llm,session,projection,prompt,tools,agents,loop,skills] = await Promise.all(
     ['cordis','dsh-llm','dsh-session','dsh-session-projection','dsh-system-prompt','dsh-tools','dsh-agent','dsh-agent-loop','dsh-skill']
       .map(name => import((['agent-loop','dsh-agent-loop'].includes(name) ? new URL("../helpers/kiokuko-driver.mjs",import.meta.url).href : pathToFileURL(join(packageRoot!,'@deepseek-ai',name,'lib/index.js')).href))))
@@ -136,7 +136,8 @@ if (request.questions[0]?.id.startsWith('task-startup:')) return answerTaskStart
     const model = new mock.MockAdapter(script)
     ctx.llm.registerAdapter(['ordinary'],model)
     // This fixture only returns a constant observation; mark its native effect contract read-only.
-    ctx.tools.register({[CODING_READ_ONLY]:true,name:'verify_sum',description:'Return a known sum.',parameters:{type:'object',properties:{}},output:{schema:{type:'string'},render:(_args:unknown,value:string)=>[{type:'text',text:value}]},execute:async()=>{toolCalls++;return 'Verified sum: four'}})
+    const toolOutput = scenario === 'oversized-log' ? 'build log\n'.repeat(30000) : 'Verified sum: four'
+    ctx.tools.register({[CODING_READ_ONLY]:true,name:'verify_sum',description:'Return a known sum.',parameters:{type:'object',properties:{}},output:{schema:{type:'string'},render:(_args:unknown,value:string)=>[{type:'text',text:value}]},execute:async()=>{toolCalls++;return toolOutput}})
     const agent = (await ctx.agents.create({sessionId:session.SessionId(`answer-${host}`),agentOptions:{provider:'ordinary',model:'mock'},meta:{cwd:root}})).agent
     if (scenario === 'superseded') onReview = () => queueMicrotask(() => agent.followup(llm.createUserMessage({content:[{type:'text',text:followupRequest}],source:{kind:'user'}})))
     if (scenario === 'queued-superseded' || scenario === 'claimed-superseded') {
@@ -195,6 +196,12 @@ if (request.questions[0]?.id.startsWith('task-startup:')) return answerTaskStart
       if(scenario!=='off') assert.equal(reviewInputs[0].task,originalRequest,'review retains the original tool-backed request')
       if(newRequest) assert.equal(reviewInputs[1].task,followupRequest,'superseding work gets its own review scope')
       if(scenario==='tool-evidence') assert.match(JSON.stringify(reviewInputs[0].evidence),/Verified sum: four/)
+      if (scenario === 'oversized-log') {
+        assert.equal(reviewInputs[0].answer, 'The answer is five.')
+        assert.deepEqual(reviewInputs[0].evidence, [])
+        assert.deepEqual(reviewInputs[0].unassessed, ['grounding', 'verification'])
+        assert.equal(rows[0]!.findings_json, '["request_fit"]')
+      }
       assert.doesNotMatch(JSON.stringify(rows),/The answer is five|Correction: the answer/)
     } finally {db.close()}
   } finally {await dispose?.();for(const fiber of fibers.reverse())await fiber.dispose();await rm(root,{recursive:true,force:true})}

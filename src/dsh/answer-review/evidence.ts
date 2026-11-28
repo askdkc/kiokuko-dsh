@@ -1,4 +1,5 @@
 import { canonicalContentHash } from '../../serialization/validate.js'
+import { findSecretInValue } from '../../memory/secrets.js'
 import { DECISION_BYTES } from '../decisions/contracts.js'
 import { answerReviewQuestions, ANSWER_REVIEW_POLICY, type ReviewEvent } from './contracts.js'
 
@@ -23,9 +24,16 @@ export function answerReviewInput(task: string, events: readonly ReviewEvent[], 
     if (!legacy && !current) throw new Error('Unbound tool evidence')
     return { seq: event.seq, result: message }
   })
-  const unassessed = evidence.length === 0 ? ['grounding', 'verification'] : []
-  const questions = answerReviewQuestions
-  const batch = { purpose: 'answer-review' as const, state: { policy: ANSWER_REVIEW_POLICY, task, answer, evidence, unassessed, evidenceScope: 'Only host-committed tool results in this native turn; absence is not proof of failure.' }, questions }
-  if (Buffer.byteLength(JSON.stringify(batch)) > DECISION_BYTES) return { skipped: 'too_large' } as const
-  return { batch, unassessed, answerSeq: candidate.seq, endSeq: end.seq, inputDigest: canonicalContentHash(batch), answerDigest: canonicalContentHash(answer), evidenceRefs: evidence.map(item => item.seq) }
+  const evidenceDimensions = ['grounding', 'verification']
+  const state = { policy: ANSWER_REVIEW_POLICY, task, answer, evidence, unassessed: evidence.length ? [] : evidenceDimensions,
+    evidenceScope: 'Only host-committed tool results in this native turn; absence is not proof of failure.' }
+  let batch = { purpose: 'answer-review' as const, state, questions: answerReviewQuestions }
+  if (Buffer.byteLength(JSON.stringify(batch)) > DECISION_BYTES) {
+    batch = { ...batch, questions: answerReviewQuestions.filter(q => q.id === 'request_fit'),
+      state: { ...state, evidence: [], unassessed: evidenceDimensions, evidenceScope: 'Tool results omitted because the full review exceeded the byte limit.' } }
+    if (Buffer.byteLength(JSON.stringify(batch)) > DECISION_BYTES) return { skipped: 'too_large' } as const
+    // DecisionService screens the submitted batch. Preserve the check for evidence removed here.
+    if (findSecretInValue(evidence)) return { skipped: 'DECISION_INVALID_INPUT' } as const
+  }
+  return { batch, unassessed: batch.state.unassessed, answerSeq: candidate.seq, endSeq: end.seq, inputDigest: canonicalContentHash(batch), answerDigest: canonicalContentHash(answer), evidenceRefs: batch.state.evidence.map(item => item.seq) }
 }

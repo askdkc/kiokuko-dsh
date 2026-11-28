@@ -72,6 +72,8 @@ async function evaluateCase({ language, example, attempt }, warm = false) {
     const input = answerReviewInput(task,events,1,0), started = performance.now()
     let evaluationBatch = input.batch
     const focused = values.question === 'focused' || values.choices === 'focused' || values.dimension === 'grounding'
+    const requestFitOnly = evaluationBatch && !evaluationBatch.questions.some(q => q.id === 'grounding')
+    if (requestFitOnly && (focused || values.input === 'paired')) evaluationBatch = undefined
     if (evaluationBatch && values.input === 'paired') {
       const paired = groundingPairs(answer,events,1,0,3)
       evaluationBatch = paired.pairs.length === 1 && paired.skipped.length === 0 ? paired.pairs[0].batch : undefined
@@ -88,7 +90,7 @@ async function evaluateCase({ language, example, attempt }, warm = false) {
     const expected = values.input === 'paired' || focused ? [example.expected[1]] : example.expected
     if (!input.batch) return { id: example.id, language, attempt, groupId: example.groupId ?? example.id, expected, status: 'unavailable', reason: input.skipped, elapsedMs: performance.now()-started }
     const row = { id: example.id, language, attempt, groupId: example.groupId ?? example.id, expected, inputDigest: input.inputDigest, inputBytes: Buffer.byteLength(JSON.stringify(evaluationBatch ?? input.batch)), evaluatedInputDigest: evaluationBatch ? createHash('sha256').update(JSON.stringify(evaluationBatch)).digest('hex') : null, diagnostics: [], inputCompleteness: 'unknown' }
-    if (!evaluationBatch) return { ...row, status: 'completed', observed: ['abstain'], raw: [{ status: 'abstained', reason: 'unassessed' }], reason: 'unlinked', elapsedMs: performance.now()-started }
+    if (!evaluationBatch) return { ...row, status: 'completed', observed: ['abstain'], raw: [{ status: 'abstained', reason: 'unassessed' }], reason: requestFitOnly ? 'too_large' : 'unlinked', elapsedMs: performance.now()-started }
     const selectedBatch = evaluationBatch
     const service = new DecisionService(configuration, config => config.provider === 'typesafe'
       ? new TypeSafeDecisionProvider(config.typesafe, async () => { if (!process.env.TYPESAFE_API_KEY) throw new Error('missing_credential'); return process.env.TYPESAFE_API_KEY }, fetch, value => row.diagnostics.push(value))
@@ -107,6 +109,7 @@ async function evaluateCase({ language, example, attempt }, warm = false) {
       else {
         row.raw = result.result.answers
         row.observed = result.result.answers.map(answer => input.unassessed.includes(answer.id) || answer.status === 'abstained' ? 'abstain' : answer.choiceId === 'supported' ? 'satisfied' : answer.choiceId === 'contradicted' ? 'finding' : answer.choiceId)
+        if (requestFitOnly) row.observed.push('abstain', 'abstain')
         row.model = result.result.returnedModel ?? result.result.requestedModel
         row.usage = result.result.usage ?? null
         if (row.inputCompleteness === 'strict_preflight_pending') row.inputCompleteness = 'strict_preflight'

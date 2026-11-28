@@ -8,7 +8,7 @@ import { AnswerReviewConfig, reviewMessageId, type ReviewAgent, type ReviewEvent
 import { answerReviewInput } from '../../../../src/dsh/answer-review/evidence.js'
 import { TypedDecisionsConfig } from '../../../../src/dsh/decisions/config.js'
 import { DecisionService } from '../../../../src/dsh/decisions/service.js'
-import { DecisionError, type DecisionBatch, type DecisionBatchResult } from '../../../../src/dsh/decisions/contracts.js'
+import { DECISION_BYTES, DecisionError, type DecisionBatch, type DecisionBatchResult } from '../../../../src/dsh/decisions/contracts.js'
 
 function events(answer='All tests passed.'): ReviewEvent[] {
   return [
@@ -46,6 +46,50 @@ test('review input retains whole answer and exact current-turn evidence, never u
   const without=answerReviewInput('Explain',noTools,1,0);assert.ok('batch'in without);assert.equal(without.batch.questions.length,3);assert.deepEqual(without.unassessed,['grounding','verification'])
   assert.deepEqual(answerReviewInput('Run tests',events(),2,0),{skipped:'not_completed'})
 })
+test('review switches to request fit only above the serialized byte limit', () => {
+  const task = '実行結果を説明して', answer = 'テストは失敗しました。'
+  const source = events(answer), log = source[2]!.data.message.content[0]
+  log.text = 'ログ'
+  const review = () => answerReviewInput(task, source, 1, 0)
+  const initial = review()
+  assert.ok(initial.batch)
+  log.text += 'x'.repeat(DECISION_BYTES - Buffer.byteLength(JSON.stringify(initial.batch)))
+  const atLimit = review()
+  assert.deepEqual(atLimit.batch?.questions.map(q => q.id), ['request_fit', 'grounding', 'verification'])
+  log.text += 'x'
+  const reduced = review()
+  assert.ok(reduced.batch)
+  assert.deepEqual(reduced.batch.questions.map(q => q.id), ['request_fit'])
+  assert.equal(reduced.batch.state.task, task)
+  assert.equal(reduced.batch.state.answer, answer)
+  assert.doesNotMatch(JSON.stringify(reduced.batch), /ログ/)
+  assert.deepEqual(reduced.unassessed, ['grounding', 'verification'])
+  assert.deepEqual(reduced.evidenceRefs, [])
+  log.text += ' --password=synthetic_test_value'
+  assert.equal(review().skipped, 'DECISION_INVALID_INPUT')
+})
+
+for (const mode of ['candidate', 'shadow'] as const) test(`oversized logs disable paired ${mode} review and preserve one request-fit correction`, async t => {
+  const f = await fixture(t, async batch => result(batch, 'finding'), 1000, mode)
+  f.source[3]!.data.message.content[0].text = 'All tests passed. [tool-call:check]'
+  // A small cited result would still qualify for paired review if the coordinator reread it.
+  const large = structuredClone(f.source[2]!)
+  large.data.message.content[0].text = '大'.repeat(90000)
+  large.data.message.toolCallId = large.data.message.source.callId = 'build'
+  f.source.splice(3, 0, {seq: 3, type: 'tool/call', data: {turn: 1, callId: 'build'}}, large)
+  f.source.forEach((event, seq) => { event.seq = seq })
+  f.coordinator.hold(f.agent)
+  await f.wait()
+  assert.equal(f.calls(), 1)
+  assert.equal(f.sent.length, 1)
+  const row = f.db.prepare('SELECT findings_json, evidence_refs_json FROM dsh_answer_reviews').get()!
+  assert.equal(row.findings_json, '["request_fit"]')
+  assert.equal(row.evidence_refs_json, '[]')
+  assert.equal((f.service.status() as any).answerReview.grounding, null)
+  await f.coordinator.accept(f.agent, f.sent, 2, 'catalog')
+  assert.equal(f.coordinator.hold(f.agent), false)
+})
+
 test('current DSH tool-role result is accepted only with its exact native call identity',()=>{
   const current=events()
   current[2]={seq:2,type:'tool/result',data:{turn:1,message:{role:'tool',source:{kind:'tool',callId:'check'},toolCallId:'check',
