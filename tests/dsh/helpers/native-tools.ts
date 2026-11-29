@@ -1,4 +1,3 @@
-import { declaredTool } from '../../../src/dsh/tool-registry.js'
 import assert from 'node:assert/strict'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
@@ -26,7 +25,12 @@ export async function executeNativeTool(ctx: any, packages: string, input: any):
   if (typeof ctx.tools.setRoot !== 'function') return ctx.tools.execute(input)
   if (input.parent !== undefined) {
     const { ToolExecutionPipeline } = await import(pathToFileURL(join(packages, '@deepseek-ai/dsh-tools/lib/pipeline.js')).href)
-    const pipeline = new ToolExecutionPipeline(ctx, { get: (name: string, agent: unknown, step: any) => declaredTool(ctx.tools, name, agent, step) })
+    const pipeline = new ToolExecutionPipeline(ctx, {
+      get(name: string, agent: unknown, step: any) {
+        const definition = ctx.tools.get(name, agent)
+        return definition && (!step || step.declares(definition)) ? definition : undefined
+      },
+    })
     const prepared = await pipeline.prepare(input)
     const outcome = prepared.kind === 'dispatch' ? await pipeline.dispatch(prepared.exec) : prepared
     return pipeline.complete(prepared.exec, outcome)
