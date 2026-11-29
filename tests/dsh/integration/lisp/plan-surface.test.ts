@@ -1,3 +1,4 @@
+import { captureToolStep, toolSchemas } from '../../../../src/dsh/tool-registry.js'
 import { mountNativeTools, executeNativeTool } from '../../helpers/native-tools.js'
 import assert from 'node:assert/strict'
 import test from 'node:test'
@@ -49,11 +50,8 @@ for (const mode of ['persistent', 'task'] as const) test(`Lisp ${mode}: native q
     const call = async (name: string, args: any = {}, signal = new AbortController().signal) => {
       // Current DSH conditionally admits Plan tools at step preparation. Use its
       // real selection rather than pretending an out-of-step call is admitted.
-      const toolSet = typeof ctx.tools.resolve === 'function' ? await ctx.tools.resolve({
-        agent, modelSelection: { provider: 'mock', model: 'qwen3-coder' }, signal: new AbortController().signal,
-      }) : undefined
-      try { return await executeNativeTool(ctx, packages!, { name, arguments: args, callId: randomUUID(), agent, signal, toolSet }) }
-      finally { toolSet?.dispose() }
+      const toolStep = await captureToolStep(ctx.tools, agent)
+      return executeNativeTool(ctx, packages!, { name, arguments: args, callId: randomUUID(), agent, signal, toolStep })
     }
     assert.equal((await call('exit_plan_mode', { plan: '# Test plan' })).isError, true, 'inactive Plan mode retains native rejection')
     assert.equal((await call('bash')).isError, false, 'Lisp disabled preserves native effects')
@@ -68,8 +66,8 @@ for (const mode of ['persistent', 'task'] as const) test(`Lisp ${mode}: native q
     assert.equal(enabled.kind, 'success', enabled.text)
     ctx.planMode.set(agent, true)
     for (const name of ['exit_plan_mode', 'ask_user_question', 'read_request_source']) {
-      assert.ok(ctx.tools.schemas(agent).some((s: any) => s.name === name), name)
-      assert.ok((await ctx.get(LISP_ASSEMBLY_SERVICE).project(agent, { sections: [], variables: {}, tools: ctx.tools.schemas(agent) })).tools.some((s: any) => s.name === name), 'request projection retains ' + name)
+      assert.ok(toolSchemas(ctx.tools, agent).some((s: any) => s.name === name), name)
+      assert.ok((await ctx.get(LISP_ASSEMBLY_SERVICE).project(agent, { sections: [], variables: {}, tools: toolSchemas(ctx.tools, agent) })).tools.some((s: any) => s.name === name), 'request projection retains ' + name)
     }
     assert.equal((await call('read_request_source')).isError, false, 'Lisp keeps its pinned source reader reachable')
     const childHandle = await ctx.agents.create({ sessionId: session.SessionId('plan-child'), agentOptions: { provider: 'mock', model: 'qwen3-coder' }, meta: { cwd: root, parentSession: agent.session.id } }); handles.push(childHandle)

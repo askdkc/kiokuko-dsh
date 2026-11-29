@@ -1,3 +1,4 @@
+import { toolSchemas } from './tool-registry.js'
 import { randomUUID } from "node:crypto";
 import { realpathSync } from "node:fs";
 import { z } from "zod";
@@ -117,7 +118,7 @@ interface HostOptions {
   agents: { get(id: string): unknown };
   sessions: { get(id: string): unknown };
   skills: { snapshot(options: unknown): Promise<any> };
-  tools: { schemas(agent: unknown): unknown | PromiseLike<unknown> };
+  tools: { schemas(agent: unknown): unknown | PromiseLike<unknown> } | { getAll(agent: unknown): readonly unknown[] };
   lisp?: () =>
     | Pick<
         LispAssemblyService,
@@ -326,7 +327,7 @@ export class DshTaskWorkflow {
         "Native capability inventory is incomplete",
       );
     const schemas = stableLispCapabilities(
-      (await this.options.tools.schemas(agent)) as any,
+      (await toolSchemas(this.options.tools, agent)) as any,
       agent,
     );
     const capabilities = [

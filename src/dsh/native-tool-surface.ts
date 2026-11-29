@@ -1,3 +1,4 @@
+import { toolSchemas, hasToolSchemas } from './tool-registry.js'
 import type { RoutableAgent } from './model-routing.js'
 
 export interface NativeSchema { readonly name: string; readonly description?: string; readonly parameters?: unknown }
@@ -37,8 +38,8 @@ export function createNativeToolSurface(agent: RoutableAgent, owned: ReadonlyMap
   const prepare = (project: (schemas: readonly NativeSchema[]) => readonly NativeSchema[], suppressAll = false): void => {
     reset()
     const tools = (agent.ctx as { get?(name: string, strict?: boolean): unknown } | undefined)?.get?.('tools', false) as Registry | undefined
-    if (!tools?.schemas || !tools.get || !tools.register || !tools.restrict) throw new Error('Native scoped tool admission is unavailable')
-    const original = tools.schemas(agent)
+    if (!tools || !hasToolSchemas(tools) || !tools.get || !tools.register || !tools.restrict) throw new Error('Native scoped tool admission is unavailable')
+    const original = toolSchemas(tools, agent)
     const projected = suppressAll ? [] : project(original)
     if (projected === original) return
     const selected = new Map(projected.map(schema => [schema.name, schema]))

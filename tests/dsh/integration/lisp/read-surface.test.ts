@@ -1,3 +1,4 @@
+import { toolSchemas } from '../../../../src/dsh/tool-registry.js'
 import { execFileSync } from 'node:child_process'
 import { mountNativeTools, executeNativeTool } from '../../helpers/native-tools.js'
 import { bindHistoricalMemory } from '../../helpers/historical-memory.js'
@@ -116,11 +117,11 @@ for (const placement of ['global', 'agent', 'preset', 'mixed', 'restricted-prese
     const firstRead = await call('read', { file_path: 'skills/one-shot-software-completion/SKILL.md' })
     assert.equal(firstRead.isError, false, JSON.stringify(firstRead))
     const admittedReads = placement === 'restricted-preset' ? ['read', 'glob', 'skill', 'observation_read'] : ['read', 'glob', 'grep', 'skill', 'observation_read']
-    for (const name of admittedReads) assert.ok(ctx.tools.schemas(parent).some((s: any) => s.name === name), name)
-    const projected = await ctx.get(LISP_ASSEMBLY_SERVICE).project(parent, { sections: [], variables: {}, tools: ctx.tools.schemas(parent) })
+    for (const name of admittedReads) assert.ok(toolSchemas(ctx.tools, parent).some((s: any) => s.name === name), name)
+    const projected = await ctx.get(LISP_ASSEMBLY_SERVICE).project(parent, { sections: [], variables: {}, tools: toolSchemas(ctx.tools, parent) })
     const assembly = ctx.get(LISP_ASSEMBLY_SERVICE)
     assert.ok(assembly.inventory(parent).some((schema: any) => schema.name === 'write'), 'installed mutations remain in the bound catalog')
-    assert.equal(ctx.tools.schemas(parent).some((schema: any) => schema.name === 'write'), placement === 'agent', 'inventory restores protected visibility')
+    assert.equal(toolSchemas(ctx.tools, parent).some((schema: any) => schema.name === 'write'), placement === 'agent', 'inventory restores protected visibility')
     const removeLate = ctx.tools.register(define('late_inventory_probe', async () => ({ ok: true })))
     try {
       assert.ok(assembly.inventory(parent).some((schema: any) => schema.name === 'late_inventory_probe'), 'inventory notices real registration changes')
@@ -142,7 +143,7 @@ for (const placement of ['global', 'agent', 'preset', 'mixed', 'restricted-prese
     assert.equal(unresolved.value.pending[0].problem, 'decision_missing')
     assert.doesNotMatch(JSON.stringify(await call('lisp_eval', { operationId: 'unreviewed', code: '(+ 1 2)' })), /resolve memory decisions/u, 'an unresolved decision never rejects Lisp work')
     if (placement === 'restricted-preset') {
-      assert.equal(ctx.tools.schemas(parent).some((s: any) => s.name === 'grep'), false)
+      assert.equal(toolSchemas(ctx.tools, parent).some((s: any) => s.name === 'grep'), false)
       assert.equal((await call('grep')).isError, true, 'pre-existing restrictions must remain effective')
     }
     for (const nested of [false, true]) {

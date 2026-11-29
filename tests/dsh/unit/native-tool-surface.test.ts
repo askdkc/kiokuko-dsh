@@ -1,3 +1,5 @@
+import { captureToolStep } from '../../../src/dsh/tool-registry.js'
+import { toolSchemas } from '../../../src/dsh/tool-registry.js'
 import { stableLispCapabilities } from '../../../src/dsh/lisp-service-key.js'
 import assert from 'node:assert/strict'
 import { join } from 'node:path'
@@ -18,6 +20,7 @@ test('native projection is per-agent, preserves the bound catalog and restores i
     await ctx.plugin((await load('dsh-session-projection')).default)
     await ctx.plugin(Prompt)
     await ctx.plugin(Tools)
+    await ctx.plugin(await load('dsh-tool-registry-native'))
     for (const name of ['owned_a', 'owned_b', 'external']) ctx.tools.register(defineTool({
       name, description: `Full ${name}`, parameters: {},
       output: { schema: { type: 'string' }, render: (_args: unknown, value: string) => [{ type: 'text', text: value }] },
@@ -30,32 +33,30 @@ test('native projection is per-agent, preserves the bound catalog and restores i
       return agent
     }
     const agent = make('projected'), other = make('other')
-    const baseline = ctx.tools.schemas(agent)
+    const baseline = toolSchemas(ctx.tools, agent)
     const owners = new Map(['owned_a', 'owned_b'].map(name => [name, { execute: ctx.tools.get(name).execute }]))
     const surface = createNativeToolSurface(agent, owners)
     try {
       surface.prepare(schemas => schemas.filter(schema => schema.name !== 'owned_b').map(schema => schema.name === 'owned_a' ? { ...schema, description: 'Lean A' } : schema))
-      assert.deepEqual(ctx.tools.schemas(agent).map((schema: any) => schema.name).sort(), ['external', 'owned_a'])
+      assert.deepEqual(toolSchemas(ctx.tools, agent).map((schema: any) => schema.name).sort(), ['external', 'owned_a'])
       assert.equal(ctx.tools.get('owned_a', agent).description, 'Lean A')
-      assert.deepEqual(stableNativeToolCapabilities(ctx.tools.schemas(agent), agent), baseline)
+      assert.deepEqual(stableNativeToolCapabilities(toolSchemas(ctx.tools, agent), agent), baseline)
       ctx.provide('kiokukoLispAssembly', {
         capabilities: [{ name: 'lisp_eval', description: 'Installed Lisp capability' }],
-        inventory: (target: object) => ctx.tools.schemas(target),
+        inventory: (target: object) => toolSchemas(ctx.tools, target),
       })
-      assert.deepEqual(stableNativeToolCapabilities(stableLispCapabilities(ctx.tools.schemas(agent), agent), agent),
+      assert.deepEqual(stableNativeToolCapabilities(stableLispCapabilities(toolSchemas(ctx.tools, agent), agent), agent),
         [...baseline, { name: 'lisp_eval', description: 'Installed Lisp capability' }],
         'Lisp inventory must not discard the stable installed Kiokuko capabilities')
-      assert.deepEqual(ctx.tools.schemas(other), baseline, 'another agent retains the original catalog')
-      assert.deepEqual(ctx.tools.schemas(), baseline, 'host registrations are never modified')
-      const admitted = await ctx.tools.resolve({ agent, modelSelection: { provider: 'fixture', model: 'fixture' }, signal: new AbortController().signal })
-      try {
-        assert.equal(ctx.tools.executable('owned_b', agent, admitted), undefined, 'hidden operations cannot dispatch through the step')
-        assert.equal(ctx.tools.executable('owned_a', agent, admitted).execute, owners.get('owned_a')!.execute)
-      } finally { admitted.dispose() }
+      assert.deepEqual(toolSchemas(ctx.tools, other), baseline, 'another agent retains the original catalog')
+      assert.deepEqual(toolSchemas(ctx.tools), baseline, 'host registrations are never modified')
+      const admitted = await captureToolStep(ctx.tools, agent)
+      assert.equal(admitted.declarations.some(tool => tool.name === 'owned_b'), false)
+      assert.equal(admitted.declares(ctx.tools.get('owned_a', agent)), true)
       surface.prepare(schemas => schemas)
-      assert.deepEqual(ctx.tools.schemas(agent), baseline, 'the next full step restores definitions')
+      assert.deepEqual(toolSchemas(ctx.tools, agent), baseline, 'the next full step restores definitions')
       assert.throws(() => surface.prepare(() => { throw new Error('projection failed') }), /projection failed/)
-      assert.deepEqual(ctx.tools.schemas(agent), baseline, 'failed projection leaves the original registrations visible')
+      assert.deepEqual(toolSchemas(ctx.tools, agent), baseline, 'failed projection leaves the original registrations visible')
       const collision = make('collision')
       const localTools = collision.ctx.get('tools')
       const existing = { ...ctx.tools.get('owned_a'), description: 'Existing Agent A' }
@@ -67,10 +68,10 @@ test('native projection is per-agent, preserves the bound catalog and restores i
         assert.ok(ctx.tools.get('owned_b', collision), 'rollback lifts the partially installed mask')
       } finally { failing.dispose(); disposeExisting() }
       surface.prepare(schemas => schemas, true)
-      assert.deepEqual(ctx.tools.schemas(agent), [], 'automatic reconsideration can select a no-tool step')
-      assert.deepEqual(stableNativeToolCapabilities(ctx.tools.schemas(agent), agent), baseline)
+      assert.deepEqual(toolSchemas(ctx.tools, agent), [], 'automatic reconsideration can select a no-tool step')
+      assert.deepEqual(stableNativeToolCapabilities(toolSchemas(ctx.tools, agent), agent), baseline)
     } finally { surface.dispose() }
-    assert.deepEqual(ctx.tools.schemas(agent), baseline, 'unload restores every mask and shadow')
+    assert.deepEqual(toolSchemas(ctx.tools, agent), baseline, 'unload restores every mask and shadow')
   } finally {
     for (const scope of scopes.reverse()) await scope.dispose()
     await ctx.fiber.dispose()

@@ -1,3 +1,4 @@
+import { toolSchemas } from '../../../../src/dsh/tool-registry.js'
 import { mountNativeTools } from '../../helpers/native-tools.js'
 import { collectReviewEvidence } from '../../../../src/memory/review/evidence.js'
 import test from 'node:test'
@@ -36,7 +37,7 @@ for (const shape of ['lines','single-line'] as const) for (const mode of ['auto'
   script.push((request: any) => {
     const text = resultText(request)
     if (mode === 'off' || shape === 'single-line') { assert.equal(text, original); return mock.toolCallResponse('evidence-write', 'write', { file_path: 'answer.txt', content: shape === 'single-line' ? original.slice(original.indexOf('中央の根拠'),original.indexOf('中央の根拠')+evidence.length) : original.slice(original.indexOf('中央の根拠')).split('\n')[0] }) }
-    assert.ok(text.startsWith(OBSERVATION_MARKER), 'the third native request must receive a packed result: '+JSON.stringify({metrics:(d.service.status() as any).observationPack, compaction:(d.service.status() as any).semanticCompaction, reader:ctx.tools.schemas(agent).some((t:any)=>t.name==='observation_read')}))
+    assert.ok(text.startsWith(OBSERVATION_MARKER), 'the third native request must receive a packed result: '+JSON.stringify({metrics:(d.service.status() as any).observationPack, compaction:(d.service.status() as any).semanticCompaction, reader:toolSchemas(ctx.tools, agent).some((t:any)=>t.name==='observation_read')}))
     assert.ok(!text.includes('中央の根拠'))
     handle = JSON.parse(text.split('\n')[1]).handle
     offset = Array.from(original.slice(0, original.indexOf('中央の根拠'))).length

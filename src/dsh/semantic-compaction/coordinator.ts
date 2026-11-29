@@ -70,7 +70,7 @@ export class SemanticCompactionCoordinator {
     const registration: Registration = { ...(authority ? { authority } : {}), dispose: () => {} }
     let nativeAssembly: any
     const disposeAssembly = agent.ctx.on('system-prompt/assemble', async (_assembly: unknown, context: any, next: () => Promise<any>) => {
-      if (context?.agent === agent && context.toolSet) nativeAssembly = context
+      if (context?.agent === agent && (context.toolSet || context.toolStep)) nativeAssembly = context
       const assembly = await next()
       this.recordRoute(agent, assembly.variables ?? {})
       if (!this.deferredToolSurfaces.has(agent)) this.recordTools(agent, assembly.tools)

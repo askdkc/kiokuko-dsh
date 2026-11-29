@@ -325,7 +325,7 @@ if (request.questions[0]?.id.startsWith('task-startup:')) return answerTaskStart
                   )
                 fibers.push(
                   await agent.ctx.plugin(
-                    await load('dsh-tool-executor-ptc'),
+                    await load('dsh-tool-registry-ptc'),
                     {},
                   ),
                 )

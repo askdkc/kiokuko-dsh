@@ -1,3 +1,4 @@
+import { hasToolSchemas } from '../tool-registry.js'
 import { ownedExplanationCalls } from '../explanation-provenance.js'
 import { auxiliaryDatabase } from '../auxiliary-database.js'
 import type { CaptureInitialInput } from './session-observation.js'
@@ -190,7 +191,7 @@ export function createRouting({
         const runtimeTools = tools as unknown as { get?: (name: string, scope?: unknown) => unknown; schemas?: (...args: unknown[]) => unknown } | undefined
         if (!Array.isArray(surface) || surface.some(value => typeof value !== 'object' || value === null || Array.isArray(value)
           || typeof value.name !== 'string' || value.description !== undefined && typeof value.description !== 'string')
-          || typeof runtimeTools?.get !== 'function' || typeof runtimeTools.schemas !== 'function') fallback = 'unsupported_runtime'
+          || typeof runtimeTools?.get !== 'function' || !hasToolSchemas(runtimeTools)) fallback = 'unsupported_runtime'
         else if (surface.some(value => typeof value === 'object' && value !== null && !Array.isArray(value) && (value as { name?: unknown }).name === 'run_code')) fallback = 'unsupported_presentation'
         else {
           const session = agent.session

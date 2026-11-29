@@ -1,3 +1,4 @@
+import { toolSchemas, hasToolSchemas } from '../tool-registry.js'
 import type { z } from 'zod'
 import { canonicalContentHash } from '../../serialization/validate.js'
 import { toolPresentationHash } from '../evolution-observation.js'
@@ -47,7 +48,7 @@ export class ObservationPack {
       } }
     const tools = ctx.get('tools', false)
     // Never replace another plugin's implementation under a trusted name.
-    if (typeof tools?.register === 'function' && typeof tools.get === 'function' && typeof tools.schemas === 'function' && !tools.get('observation_read')) {
+    if (typeof tools?.register === 'function' && typeof tools.get === 'function' && hasToolSchemas(tools) && !tools.get('observation_read')) {
       this.disposeTool = tools.register(this.definition)
       this.stats.toolDefinitionBytes = Buffer.byteLength(JSON.stringify({ name: this.definition.name, description: this.definition.description, parameters: this.definition.parameters }))
     }
@@ -67,7 +68,7 @@ export class ObservationPack {
   available(agent: CompactionAgent): boolean {
     const tools = this.ctx.get('tools', false)
     return !this.stopped.aborted && !!this.disposeTool && tools?.get('observation_read', agent) === this.definition
-      && this.visible.get(agent) === true && tools.schemas(agent).some((t: any) => t.name === 'observation_read')
+      && this.visible.get(agent) === true && toolSchemas(tools, agent).some((t: any) => t.name === 'observation_read')
   }
   private async read(args: unknown, execution: any): Promise<unknown> {
     const { handle, offset, limit } = ObservationReadInput.parse(args), agent = execution.agent as CompactionAgent | undefined, session = agent?.session

@@ -1,3 +1,4 @@
+import { toolSchemas } from '../../../src/dsh/tool-registry.js'
 import { answerFixtureScope } from '../helpers/intake-fixture.js'
 import { mountNativeTools, mountToolExecutor, executeNativeTool } from '../helpers/native-tools.js'
 /** SQLite host service and native tool dispatch; the Skill inventory is a fixture,
@@ -224,7 +225,7 @@ test('native task schema streams through the managed OpenCode Go route while hos
     fibers.push(await ctx.plugin(prompt.default, {}))
     await mountNativeTools(ctx, tools, packages, fibers)
     disposeSurface = mountTaskWorkflowSurface(ctx, new DshTaskWorkflow({ ...f.options, demand: intake }), intake)
-    const schema = ctx.tools.schemas(f.agent).find((value: any) => value.name === TASK_OPERATION_TOOL)!
+    const schema = toolSchemas(ctx.tools, f.agent).find((value: any) => value.name === TASK_OPERATION_TOOL)!
     assert.ok(schema)
     const publicInput = z.fromJSONSchema(schema.parameters)
     const advertisedStart = { operation: 'start', taskId: 'task-fixture', expectedRevision: 1, expectedGeneration: 1 }
@@ -323,7 +324,7 @@ for (const mode of ['native', 'ptc'] as const) test(`${mode}: actual task contro
       prepare: async () => { assert.equal(resumeIntent, true, 'controls cannot prepare'); preparations++; prepared = true; return true }, ready: () => prepared })
     const service = new DshTaskWorkflow({ ...f.options, demand: intake })
     disposeSurface = mountTaskWorkflowSurface(ctx, service, intake)
-    await ctx.tools.schemas(f.agent) // Native lossless schema projection, as used before real model requests.
+    await toolSchemas(ctx.tools, f.agent) // Native lossless schema projection, as used before real model requests.
     const created = await service.operate(f.agent, { operation: 'create', taskType: 'research', request: 'Keep the original scope.' }, signal())
     taskForIntent = created
     const identity = await f.runtime.withDatabase(db => ({ runId: created.runId, sessionId: created.sessionId,

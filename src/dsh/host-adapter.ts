@@ -1,3 +1,4 @@
+import { toolSchemas, hasToolSchemas } from './tool-registry.js'
 import { clarificationClaims } from './clarification-claims.js'
 import { createToolExposureDiagnostics } from './tool-exposure-diagnostics.js';
 import { stableNativeToolCapabilities } from './native-tool-surface.js'
@@ -379,7 +380,7 @@ async function capabilityCatalog(
   tools: NativeTools | undefined,
   context: DshCapabilityReadContext,
 ): Promise<DshCapabilityCatalog> {
-  if (skills?.snapshot === undefined || tools?.schemas === undefined) {
+  if (skills?.snapshot === undefined || !hasToolSchemas(tools)) {
     throw new Error("kiokuko-dsh requires native Skill and tool snapshots");
   }
   const scope = context.nativeAgent ?? context.agent;
@@ -396,7 +397,7 @@ async function capabilityCatalog(
   const nativeSkills = skillSnapshot.skills.filter(
     (skill) => skill.invocation?.modelInvocable !== false,
   );
-  const nativeTools = stableNativeToolCapabilities(stableLispCapabilities(await tools.schemas(scope), scope), scope);
+  const nativeTools = stableNativeToolCapabilities(stableLispCapabilities(await toolSchemas(tools, scope), scope), scope);
   const mandatoryOrder = new Map<string, number>();
   STANDARD_SKILL_MANIFESTS.forEach((manifest, index) =>
     mandatoryOrder.set(manifest.name, index),
@@ -1113,7 +1114,7 @@ export function createDshHostAdapter(
       : undefined;
   if (demand) lifecycleMemory.connectIntake(demand);
   const taskWorkflow: DshTaskWorkflow | undefined =
-    demand && agents && sessions && skills?.snapshot && tools?.schemas
+    demand && agents && sessions && skills?.snapshot && hasToolSchemas(tools)
       ? new DshTaskWorkflow({
           runtime,
           decisions,
@@ -1123,7 +1124,7 @@ export function createDshHostAdapter(
           agents,
           sessions,
           skills: { snapshot: (options) => skills.snapshot!(options) },
-          tools: { schemas: (agent) => tools.schemas!(agent) },
+          tools: { schemas: (agent: unknown) => toolSchemas(tools, agent) },
           lisp: () =>
             native.get(LISP_ASSEMBLY_SERVICE, false) as
               LispAssemblyService | undefined,

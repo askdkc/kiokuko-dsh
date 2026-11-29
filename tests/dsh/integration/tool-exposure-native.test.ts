@@ -1,3 +1,4 @@
+import { toolSchemas } from '../../../src/dsh/tool-registry.js'
 import { answerTaskStartup } from '../helpers/task-startup-fixture.js'
 import { mountNativeTools } from '../helpers/native-tools.js'
 import { CODING_READ_ONLY } from '../../../src/dsh/coding-workflow/intent.js'
@@ -374,7 +375,7 @@ return ({ answers: request.questions.map((question: any) => ({ id: question.id, 
       await mountFixture('lean')
       const leanAgent = await createAgent(h.session.SessionId('tool-exposure-lean'), { provider: protocol.provider, model: protocol.model }, { cwd: h.root })
       const registry = (h.ctx as any).get('tools')
-      const registeredSchemas = registry.schemas()
+      const registeredSchemas = toolSchemas(registry)
       const diagnostics: string[] = []
       const previousInfo = console.info
       console.info = (...args: unknown[]) => { diagnostics.push(args.map(String).join(' ')); previousInfo(...args) }
@@ -410,7 +411,7 @@ return ({ answers: request.questions.map((question: any) => ({ id: question.id, 
         assert.equal(typeof entry.runtime.pluginVersion, 'string')
         assert.equal(Number.isNaN(Date.parse(entry.timestamp)), false)
       }
-      assert.deepEqual(registry.schemas(), registeredSchemas, 'assembly projection must not mutate registered tool schemas')
+      assert.deepEqual(toolSchemas(registry), registeredSchemas, 'assembly projection must not mutate registered tool schemas')
       assert.equal(toolCalls.length, 1, JSON.stringify(leanAgent.session.snapshotEvents().filter((event: any) => event.type === 'tool/result').map((event: any) => event.data.message)))
       assert.deepEqual(toolCalls[0], { message: 'payload-1' })
       assertRoundtrip(leanAgent, leanBefore + 1, leanNames)
@@ -441,7 +442,7 @@ return ({ answers: request.questions.map((question: any) => ({ id: question.id, 
         const autoAgent = await createAgent(h.session.SessionId(`tool-exposure-auto-${taskType}`), { provider: protocol.provider, model: protocol.model }, { cwd: h.root })
         const before: number = requests.length
         const registry = (h.ctx as any).get('tools')
-        const registeredSchemas = registry.schemas()
+        const registeredSchemas = toolSchemas(registry)
         const diagnostics: string[] = []
         const previousDebug = process.env.KIOKUKO_TOOL_EXPOSURE_DEBUG
         delete process.env.KIOKUKO_TOOL_EXPOSURE_DEBUG
@@ -459,7 +460,7 @@ return ({ answers: request.questions.map((question: any) => ({ id: question.id, 
           else process.env.KIOKUKO_TOOL_EXPOSURE_DEBUG = previousDebug
         }
         assert.equal(diagnostics.some(line => line.includes('toolExposure projection')), false, 'normal auto projection must be silent')
-        assert.deepEqual(registry.schemas(), registeredSchemas, 'auto must not mutate registered schemas')
+        assert.deepEqual(toolSchemas(registry), registeredSchemas, 'auto must not mutate registered schemas')
         assert.equal(requests.length, before + (taskType === 'research' ? 3 : 2), taskType)
         if (taskType === 'research') {
           assert.equal(toolCalls.length, 2)
@@ -517,7 +518,7 @@ return ({ answers: request.questions.map((question: any) => ({ id: question.id, 
           assert.ok(warnings.every(line => !/model_route_unavailable|unsupported_route/.test(line)))
         } finally { registry.get = originalGet; console.warn = previousWarn }
       }
-      if (typeof h.ctx.tools.setExecutor === 'function') {
+      if (typeof h.ctx.tools.setRoot === 'function') {
         await mountFixture('phase')
         const agent = await createAgent(h.session.SessionId('tool-exposure-provider-owned'), { provider: protocol.provider, model: protocol.model }, { cwd: h.root })
         const mutate = agent.ctx.on('system-prompt/assemble', async (_assembly: unknown, _context: unknown, next: () => Promise<any>) => ({ ...await next(), tools: [{ name: 'injected_transport', parameters: {} }] }))

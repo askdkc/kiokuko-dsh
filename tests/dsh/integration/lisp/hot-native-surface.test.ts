@@ -1,3 +1,4 @@
+import { toolSchemas } from '../../../../src/dsh/tool-registry.js'
 import { mountNativeTools, executeNativeTool } from '../../helpers/native-tools.js'
 import { workingLispTask } from '../../helpers/lisp-task.js'
 import assert from 'node:assert/strict'
@@ -45,12 +46,12 @@ test('native DSH surface exposes hot tools only after task admission and preserv
       return { answers: [{ id: question.id, selected: [question.options[1].label] }] }
     })
     surface = await mountLispSurface(ctx, runtime, LispConfig.parse({ executionMode: 'protected', enabled: true, sbclPath: process.env.KIOKUKO_LISP_SBCL ?? 'sbcl', startupTimeoutMs: 60000 }))
-    assert.equal(ctx.tools.executable('lisp_hot_contract', agent), undefined, 'unadmitted child descriptors cannot execute before enable-task')
+    assert.equal(ctx.tools.get('lisp_hot_contract', agent), undefined, 'unadmitted child descriptors cannot execute before enable-task')
     const command = commands.get('kioku-lisp')
     assert.ok(command)
     const enabled = await command.handler({ rawInput: 'enable-task', agent, signal: new AbortController().signal })
     assert.equal(enabled.kind, 'success', enabled.text)
-    const schemas = ctx.tools.schemas(agent).filter((schema: any) => schema.name.startsWith('lisp_hot_'))
+    const schemas = toolSchemas(ctx.tools, agent).filter((schema: any) => schema.name.startsWith('lisp_hot_'))
     assert.deepEqual(schemas.map((schema: any) => schema.name).sort(), ['lisp_hot_call', 'lisp_hot_contract', 'lisp_hot_deactivate', 'lisp_hot_install', 'lisp_hot_status'])
     const contractSchema: any = ctx.tools.get('lisp_hot_contract', agent)
     assert.equal(contractSchema.parameters?.properties?.operationId?.type, 'string')

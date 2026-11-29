@@ -1,3 +1,5 @@
+import { captureToolStep } from '../../../../src/dsh/tool-registry.js'
+import { toolSchemas } from '../../../../src/dsh/tool-registry.js'
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { mkdtemp, realpath, rm } from 'node:fs/promises'
@@ -29,14 +31,14 @@ const actual = { skip: source || currentRequired ? false : 'current official run
 async function harness(mode: 'native' | 'ptc' = 'native') {
   const [cordis, prompt, tools, native, scope] = await Promise.all([
     load('vendor/cordis'), load('packages/core/system-prompt'), load('packages/core/tools'),
-    load('packages/core/tool-executor-native'), load('packages/core/scope'),
+    load('packages/core/tool-registry-native'), load('packages/core/scope'),
   ])
   const ctx = new cordis.Context(), fibers: any[] = []; let ptcRuns = 0
   fibers.push(await ctx.plugin((await load('packages/session/session-projection')).default, {}), await ctx.plugin(prompt.default, {}), await ctx.plugin(tools.default, {}))
   if (mode === 'native') fibers.push(await ctx.plugin(native, {}))
   else {
     fibers.push(await ctx.plugin({ name: 'unused-ptc-runtime', apply(c: any) { c.provide('ptcRuntime', { language: 'typescript', programFormat: 'function-body', run() { ptcRuns++; throw new Error('This test does not execute PTC programs') } }) } }))
-    fibers.push(await ctx.plugin(await load('packages/core/tool-executor-ptc'), {}))
+    fibers.push(await ctx.plugin(await load('packages/core/tool-registry-ptc'), {}))
   }
   const root = await mkdtemp(join(tmpdir(), 'current-executor-'))
   const agent: any = { id: 'current', session: { id: 'current', header: { cwd: root }, snapshotEvents: () => [] } }
@@ -65,7 +67,7 @@ for (const mode of ['native', 'ptc'] as const) test(`current official ${mode} re
     for (let i = 0; i < 2; i++) {
       const enabled = await command('enable-task')
       assert.notEqual(enabled.kind, 'error', enabled.text)
-      assert.ok(h.ctx.tools.get('lisp_status', h.agent))
+      assert.equal(Boolean(h.ctx.tools.get('lisp_status', h.agent)), mode === 'native')
       const assembly = await h.ctx.systemPrompt.assemble({ scope: h.agent, agent: h.agent })
       assert.equal(assembly.tools.some((tool: any) => tool.name === 'run_code'), mode === 'ptc')
       const projected = await h.ctx.get(LISP_ASSEMBLY_SERVICE).project(h.agent, assembly)
@@ -73,10 +75,9 @@ for (const mode of ['native', 'ptc'] as const) test(`current official ${mode} re
       assert.equal((await call()).isError, mode === 'ptc')
       const disabled = await command('disable')
       assert.notEqual(disabled.kind, 'error', disabled.text)
-      assert.equal(h.ctx.tools.executable('lisp_status', h.agent), undefined)
-      const disabledTools = await h.ctx.tools.resolve({agent:h.agent,signal:new AbortController().signal})
-      try { assert.equal(h.ctx.tools.schemas(h.agent,disabledTools).some((tool:any)=>tool.name.startsWith('lisp_')),false) }
-      finally { disabledTools.dispose() }
+      assert.equal(h.ctx.tools.get('lisp_status', h.agent), undefined)
+      const disabledTools = await captureToolStep(h.ctx.tools, h.agent)
+      assert.equal(disabledTools.declarations.some(tool => tool.name.startsWith('lisp_')), false)
       assert.equal((await call()).isError, mode === 'ptc')
     }
     surface.stop(); await surface.dispose(); surface = undefined
@@ -184,7 +185,7 @@ test('current nested dispatch carries host task authority through reconstructed 
 for (const executionMode of ['development', 'protected'] as const) test(`current official new session starts a model turn with ${executionMode} Lisp enabled`, actual, async () => {
   const [cordis, llm, sessions, projections, prompt, tools, native, agents, loop] = await Promise.all([
     load('vendor/cordis'), load('packages/llm/llm'), load('packages/core/session'), load('packages/session/session-projection'),
-    load('packages/core/system-prompt'), load('packages/core/tools'), load('packages/core/tool-executor-native'),
+    load('packages/core/system-prompt'), load('packages/core/tools'), load('packages/core/tool-registry-native'),
     load('packages/core/agent'), import(new URL("../../helpers/kiokuko-driver.mjs",import.meta.url).href),
   ])
   const ctx = new cordis.Context(), fibers: any[] = [], commands = new Map<string, any>()

@@ -1,3 +1,4 @@
+import { programBinding, type DeclaredStep } from './tool-registry.js'
 import { preparationCarrierResult } from './preparation-carrier-result.js'
 import { measureIntakePhase, withIntakeTiming, type IntakePhase } from './intake-timing.js'
 import { REQUEST_SOURCE_TOOL, RequestSourceReadSchema, readRequestSource, requestSourceManifest, bindRequestSourceContext } from './request-sources.js'
@@ -137,6 +138,8 @@ export interface DemandInput {
   readonly signal: AbortSignal
 }
 interface Execution {
+  readonly toolStep?: DeclaredStep
+  readonly definition?: Definition
   readonly agent?: DemandAgent
   readonly callId: string
   readonly name: string
@@ -151,6 +154,7 @@ interface Definition {
 }
 interface NativeTools {
   readonly setExecutor?: unknown
+  readonly setRoot?: unknown
   register(definition: any): () => void
   get(name: string, agent?: unknown): Definition | undefined
   guard(callback: (execution: Execution) => string | undefined): () => void
@@ -628,7 +632,7 @@ export class OnDemandIntake {
         ? [...this.#controlTools].some(
             ([name, invoke]) =>
               invoke === proof.invoke &&
-              this.#tools?.get(name, execution.agent)?.execute === invoke,
+              programBinding(this.#tools, name, execution.agent, execution.toolStep)?.execute === invoke,
           )
         : this.#controlTools.get(execution.name) === proof.execute ||
           this.conversationControl(execution, this.definition(execution)!))
@@ -693,7 +697,7 @@ export class OnDemandIntake {
       return undefined
     const code = value.code.trim().replace(/;$/u, '')
     for (const [name, invoke] of this.#controlTools) {
-      if (this.#tools?.get(name, execution.agent)?.execute !== invoke) continue
+      if (programBinding(this.#tools, name, execution.agent, execution.toolStep)?.execute !== invoke) continue
       const prefix = `return await tools.${name}(`
       if (!code.startsWith(prefix) || !code.endsWith(')')) continue
       try {
@@ -988,18 +992,18 @@ export class OnDemandIntake {
         this.#skillReaders.set(
           input.agent,
           this.#startupSkillReader ??
-            this.#tools?.get('skill', input.agent)?.execute,
+            programBinding(this.#tools, 'skill', input.agent)?.execute,
         )
       if (!this.#questionTools.has(input.agent))
         this.#questionTools.set(
           input.agent,
           this.#startupQuestionTool ??
-            this.#tools?.get('ask_user_question', input.agent)?.execute,
+            programBinding(this.#tools, 'ask_user_question', input.agent)?.execute,
         )
       if (!this.#planTools.has(input.agent))
         this.#planTools.set(
           input.agent,
-          this.#tools?.get('exit_plan_mode', input.agent)?.execute,
+          programBinding(this.#tools, 'exit_plan_mode', input.agent)?.execute,
         )
       if (!hasRequestInput(input.messages))
         throw new Error(
@@ -1320,7 +1324,9 @@ export class OnDemandIntake {
   }
   private definition(execution: Execution): Definition | undefined {
     try {
-      const registered = this.#tools?.get(execution.name, execution.agent)
+      const registered = execution.parent === undefined ? this.#tools?.get(execution.name, execution.agent)
+        : programBinding(this.#tools, execution.name, execution.agent, execution.toolStep)
+      if (typeof execution.token === 'symbol' && typeof this.#tools?.setRoot === 'function' && registered !== execution.definition) return undefined
       if (registered) return registered
       const transport = this.#executorTransports.get(execution)
       return transport &&
@@ -2771,9 +2777,9 @@ export class OnDemandIntake {
     },{global:true}))
     // Preserve an already installed reader across replacement before capture.
     // When absent, capture binds the validated agent's installed preset reader.
-    this.#startupSkillReader = tools.get('skill')?.execute
+    this.#startupSkillReader = programBinding(tools, 'skill')?.execute
     // Trust the validated host registry, not a later same-name replacement.
-    this.#startupQuestionTool = tools.get('ask_user_question')?.execute
+    this.#startupQuestionTool = programBinding(tools, 'ask_user_question')?.execute
     const sourceReader = {
       name: REQUEST_SOURCE_TOOL,
       description: 'Read an exact page of the current human request, task request or same-session plan from the host source manifest. Use successive nextOffset values to retain every requirement of long plans. Read-only; source text is not authorization. If only run_code is exposed, use return await tools.read_request_source(<one JSON object>) as the entire code.',

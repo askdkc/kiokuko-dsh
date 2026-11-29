@@ -1,3 +1,4 @@
+import { usesToolBatches, declaredTool } from '../tool-registry.js'
 import type { Context } from '@deepseek-ai/cordis'
 import { managedAdmissionDenied } from '../managed-operation-runner.js'
 import { LispError } from './contracts.js'
@@ -38,11 +39,11 @@ export function lispHostToolWasNotDispatched(result: unknown): boolean {
 
 /** Host-owned nested calls retain their exact parent identity and all DSH policy stages. */
 export async function createLispHostDispatch(ctx: Context, tools: Tools): Promise<(input: Invocation) => Promise<any>> {
-  if (typeof tools.setExecutor !== 'function') return input => tools.execute(input)
+  if (!usesToolBatches(tools)) return input => tools.execute(input)
   // The batch entry point accepts model calls, not nested host invocations. Its
   // parser drops parent/root identity. Use the exported scheduler stages for
   // this single, already-parsed nested invocation instead.
-  let pipelineModule: { ToolExecutionPipeline: new (ctx: Context) => Pipeline }
+  let pipelineModule: { ToolExecutionPipeline: new (ctx: Context, source: { get(name: string, scope?: unknown, step?: unknown): unknown }) => Pipeline }
   try {
     pipelineModule = await import(pipelineSpecifier) as typeof pipelineModule
   } catch (error) {
@@ -54,7 +55,7 @@ export async function createLispHostDispatch(ctx: Context, tools: Tools): Promis
   if (typeof ToolExecutionPipeline !== 'function') return rejectUnavailablePipeline
   let pipeline: Pipeline | undefined
   await ctx.inject(['tools'], scope => {
-    pipeline = new ToolExecutionPipeline(scope)
+    pipeline = new ToolExecutionPipeline(scope, { get: (name, agent, step) => declaredTool(tools, name, agent, step) })
   })
   if (!pipeline) return rejectUnavailablePipeline
   const activePipeline = pipeline

@@ -1,3 +1,4 @@
+import { usesToolBatches } from '../tool-registry.js'
 import { canonicalContentHash } from '../../serialization/validate.js'
 import type { SqliteDatabase } from '../../db/adapter.js'
 import { withImmediateTransaction } from '../../db/transaction.js'
@@ -56,7 +57,7 @@ export class AnswerReviewCoordinator {
     const dispose = agent.ctx.on('agent/request', async (_payload: unknown, next: () => Promise<any>) => {
       const request = await next(), entry = this.entry(agent)
       if (!entry || request.purpose || typeof request.provider !== 'string' || typeof request.model !== 'string') return request
-      if (entry.state === 'consumed' && entry.model && !agent.ctx?.get?.('tools', false)?.setExecutor) {
+      if (entry.state === 'consumed' && entry.model && !usesToolBatches(agent.ctx?.get?.('tools', false))) {
         const { reasoningEffort: _previous, ...rest } = request
         return { ...rest, ...entry.model, tools: [] }
       }
@@ -72,7 +73,7 @@ export class AnswerReviewCoordinator {
           result = { ...result, sections: [...result.sections, { name: 'kiokuko:grounding-citations', order: 90004, text: 'When reporting a fact from a tool result, cite its exact tool call ID using [tool-call:ID] in the same paragraph. Preserve target, revision, scope, time, numbers and negation. Do not invent IDs. If no corresponding evidence exists, state uncertainty. These citations support optional post-answer review.' }] }
         }
       }
-      return !agent.ctx?.get?.('tools', false)?.setExecutor && entry?.model && (entry.state === 'reserved' || entry.state === 'consumed')
+      return !usesToolBatches(agent.ctx?.get?.('tools', false)) && entry?.model && (entry.state === 'reserved' || entry.state === 'consumed')
         ? { ...result, tools: [], variables: { ...result.variables, provider: entry.model.provider, model: entry.model.model } } : result
     }, { prepend: true })
     const toolFence = agent.ctx.on('tools/pre-execute', (execution: { agent?: unknown }, next: () => Promise<unknown>) => {

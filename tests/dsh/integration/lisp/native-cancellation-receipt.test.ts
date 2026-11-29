@@ -1,3 +1,4 @@
+import { toolSchemas } from '../../../../src/dsh/tool-registry.js'
 /** Actual SBCL -> current native Bash -> process-range observer -> journal.
  * Host delivery is delayed/stripped; the existing journal recovery boundary
  * marks the pending operation unknown before its original receipt arrives. */
@@ -89,7 +90,7 @@ for (const { jobs, retained, scenario, title } of cases) test(title, { timeout: 
     await intake.capture({ agent, turn: 1, step: 0, messages: [{ id: 'human', role: 'user', source: { kind: 'user' }, content: [{ type: 'text', text: 'Verify this isolated fixture.' }] }], signal })
     assert.equal((await execute('lisp_eval', { operationId: 'warm', code: '(+ 20 22)' })).value.ok, true)
     if (scenario === 'reset') {
-      const schemas = ctx.tools.schemas(agent).filter((s: any) => s.name.startsWith('lisp_'))
+      const schemas = toolSchemas(ctx.tools, agent).filter((s: any) => s.name.startsWith('lisp_'))
       const definitions = schemas.map((s: any) => ctx.tools.get(s.name, agent))
       const before = await surface.manager.status(owner)
       const journal = new ManagedOperationJournal(db)
@@ -110,7 +111,7 @@ for (const { jobs, retained, scenario, title } of cases) test(title, { timeout: 
       assert.equal(after.state, 'READY'); assert.notEqual(after.generation, before.generation)
       assert.equal(after.managedReconciliationRequired, false)
       assert.throws(() => journal.readOperation(operation.operationId))
-      assert.deepEqual(ctx.tools.schemas(agent).filter((s: any) => s.name.startsWith('lisp_')), schemas)
+      assert.deepEqual(toolSchemas(ctx.tools, agent).filter((s: any) => s.name.startsWith('lisp_')), schemas)
       schemas.forEach((s: any, index: number) => assert.equal(ctx.tools.get(s.name, agent), definitions[index]))
       const next = await execute('lisp_eval', { operationId: 'after-reset', code: '(+ 40 2)' })
       assert.equal(next.value.ok, true, JSON.stringify(next))

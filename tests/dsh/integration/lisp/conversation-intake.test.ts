@@ -1,3 +1,4 @@
+import { toolSchemas } from '../../../../src/dsh/tool-registry.js'
 import { isLispConversation as sourceIsLispConversation } from '../../../../src/dsh/lisp-tool-identity.js'
 import { execFileSync } from 'node:child_process'
 import { mountNativeTools, executeNativeTool } from '../../helpers/native-tools.js'
@@ -61,7 +62,7 @@ for(const mode of ['unknown','research','optional-workflow','controlled','explic
    const disabled=await commands.get('kioku-lisp').handler({rawInput:'disable',agent,signal:controller.signal})
    assert.equal(disabled.kind,'success',disabled.text)
    assert.equal(sessionCodingWorkflow(db,session.id)?.choice.state,'no')
-   assert.equal(ctx.tools.executable('lisp_eval',agent),undefined,'Disabled sessions cannot dispatch the inherited worker descriptor')
+   assert.equal(ctx.tools.get('lisp_eval',agent),undefined,'Disabled sessions cannot dispatch the inherited worker descriptor')
    const reenabled=await commands.get('kioku-lisp').handler({rawInput:'enable',agent,signal:controller.signal})
    assert.equal(reenabled.kind,'success',reenabled.text)
    const current=sessionCodingWorkflow(db,session.id)
@@ -74,7 +75,7 @@ for(const mode of ['unknown','research','optional-workflow','controlled','explic
   if(mode==='optional-workflow'||controlled){
    assert.equal(isLispConversation(agent),true,'preparing optional work must preserve the selected session Lisp route')
    assert.equal(intake.nativeLisp({name:'lisp_eval',arguments:{code:'(+ 20 22)'},agent,callId:'route-check',signal:controller.signal}),true)
-   const projected=await (ctx.get('kiokukoLispAssembly') as any).project(agent,{sections:[],variables:{},tools:ctx.tools.schemas(agent)})
+   const projected=await (ctx.get('kiokukoLispAssembly') as any).project(agent,{sections:[],variables:{},tools:toolSchemas(ctx.tools, agent)})
    assert.ok(projected.tools.some((t:any)=>t.name==='lisp_eval'),'optional Goal metadata cannot remove the native model-facing Lisp surface')
   }
   let call=0;const execute=(name:string,args:object)=>executeNativeTool(ctx,packages,{name,arguments:args,agent,callId:`conversation-${++call}`,signal:controller.signal})

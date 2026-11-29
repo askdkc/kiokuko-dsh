@@ -1,3 +1,4 @@
+import { toolSchemas, usesToolBatches, declaredTool } from '../tool-registry.js'
 import { contextRoot } from '../context-root.js'
 import { lispWorkflowAccess, isLispWorkflowDiagnostic } from './workflow-access.js'
 import { NativeChildOwnership } from './native-child-ownership.js'
@@ -62,7 +63,7 @@ import { LISP_TOOLS, LispError, failure, fail, identifier, renderResult, type Li
 
 interface Session extends LispAttachmentSession { id: string; header: { cwd: string; parentSession?: string } }
 interface Agent { id: string; status?: string; session: Session; ctx: { get(name: string, strict?: boolean): any }; inject?: (message: unknown) => void }
-interface Tools { register(definition: any, options?: {when: () => boolean}): () => void; guard(fn: (execution: any) => string | undefined): () => void; get(name: string, scope?: unknown, toolSet?: unknown): any; schemas(scope?: unknown, toolSet?: unknown): { name: string; description: string; parameters: unknown }[]; modeFor?(scope:unknown):string; presentAs?(mode: 'native'): () => void; setExecutor?: unknown; restrict(options: { allow: string[] }): () => void; execute(execution: unknown): Promise<unknown> }
+interface Tools { include?(source: {get(name: string, scope?: object): any; getAll(scope?: object): any[]}): () => void; register(definition: any, options?: {when: () => boolean}): () => void; guard(fn: (execution: any) => string | undefined): () => void; get(name: string, scope?: unknown, toolSet?: unknown): any; schemas(scope?: unknown, toolSet?: unknown): { name: string; description: string; parameters: unknown }[]; modeFor?(scope:unknown):string; presentAs?(mode: 'native'): () => void; setExecutor?: unknown; restrict(options: { allow: string[] }): () => void; execute(execution: unknown): Promise<unknown> }
 interface ExecutionFence { protect(sessionId: string): void; release(sessionId: string): void }
 interface ExecutionFences { attach(request: { id: string; tools: readonly string[]; check(execution: any): string | undefined; beforeStep(agent: Agent): Promise<boolean> }): ExecutionFence }
 interface Fence { sessions: Map<string, string>; controller?: LispManager; prepareAgent?: (agent: Agent) => Promise<boolean>; definitions: Map<string, object>; stopped: boolean; executionMode: 'development'|'protected'; protocolBridge?: (execution: any) => boolean; diagnosticOnly?: WeakSet<Agent> }
@@ -419,11 +420,30 @@ export async function mountLispSurface(ctx: Context, runtime: DshRuntime, config
   // rejects these unbound descriptors. Native allow/deny masks remain visible.
   // Registrations belong to this activation, not the host root's lifetime.
   // The independent host fence above still denies effects after plugin unload.
-  if (config.enabled) for (const name of LISP_TOOLS) disposers.push(pluginTools.register({
+  const descriptorProbes = new WeakSet<object>()
+  const inheritedNames = (agent: Agent) => {
+    descriptorProbes.add(agent)
+    try { return toolSchemas(tools, agent).map(tool => tool.name) }
+    finally { descriptorProbes.delete(agent) }
+  }
+  const descriptors = LISP_TOOLS.map(name => ({
     name, description: description(name), modelFacing: true, parameters: lispToolSchema(name),
     output: { schema: {}, render: (_: unknown, result: unknown) => [{ type: 'text', text: renderResult(result) }] },
     execute: async () => failure(new LispError('LISP_DISABLED', 'This session has no admitted Lisp worker.')),
-  }, {when: () => false}))
+  }))
+  if (config.enabled) {
+    if (pluginTools.include) {
+      // Make names available to preset restrictions and to the child admission probe.
+      // Only admitted local implementations are visible to an actual model step.
+      const visible = (scope?: object) => !scope || descriptorProbes.has(scope)
+      disposers.push(pluginTools.include({
+        get: (name, scope) => visible(scope) ? descriptors.find(tool => tool.name === name) : undefined,
+        getAll: scope => visible(scope) ? descriptors : [],
+      }))
+    } else {
+      for (const descriptor of descriptors) disposers.push(pluginTools.register(descriptor, {when: () => false}))
+    }
+  }
   if (semanticCompaction) for (const tool of ['lisp_eval', 'lisp_inspect']) disposers.push(semanticCompaction.registerProjector(tool, renderHistoryResult))
   try {
   const sessionBindings = new Map<string, { session: Session; abort: AbortController }>()
@@ -489,11 +509,11 @@ export async function mountLispSurface(ctx: Context, runtime: DshRuntime, config
     const scopedTools = agent.ctx.get('tools') as Tools
     // A child-local registration must not reintroduce capabilities hidden by
     // its native inherited-tool filter. Metadata alone cannot widen its scope.
-    const inheritedLisp=isNativeSubagent(agent)?new Set(tools.schemas(agent).map(tool=>tool.name)):undefined
+    const inheritedLisp=isNativeSubagent(agent)?new Set(inheritedNames(agent)):undefined
     // Current hosts own native/PTC selection for the Agent's lifetime. Preserve
     // that selection. Protected scopes retain their monotonic registry guards;
     // reserved PTC transport is denied before its program can execute.
-    if (typeof scopedTools.setExecutor !== 'function' && scopedTools.modeFor?.(agent) !== 'native') {
+    if (!usesToolBatches(scopedTools) && scopedTools.modeFor?.(agent) !== 'native') {
       if (typeof scopedTools.presentAs !== 'function') fail('HOST_CAPABILITY_MISSING', 'The host cannot select scoped native execution.')
       local.push(scopedTools.presentAs('native'))
     }
@@ -501,8 +521,12 @@ export async function mountLispSurface(ctx: Context, runtime: DshRuntime, config
     // tools. Pin their implementations so a later same-name registration cannot
     // acquire permission. Dispatch still traverses every native DSH policy/guard.
     const nativeTools: string[] = []
+    // Plan registers its definition before offering it to an individual agent.
+    // Pin it now so toggling Plan later can pass the scope's inherited filter.
+    const nativeDefinition = (name: string) => tools.get(name, agent)
+      ?? (name === 'exit_plan_mode' ? tools.get(name) : undefined)
     for (const name of LISP_NATIVE_TOOLS) {
-      const definition = tools.get(name, agent)
+      const definition = nativeDefinition(name)
       if (definition) { fence!.definitions.set(`${agent.id}:${name}`, definition); nativeTools.push(name) }
     }
     if(!development) {
@@ -516,9 +540,9 @@ export async function mountLispSurface(ctx: Context, runtime: DshRuntime, config
       // across an await, and retain all other host/preset restrictions.
       inventoryReaders.set(agent.id, () => {
         release()
-        try { return tools.schemas(agent) }
+        try { return toolSchemas(tools, agent) }
         finally { release = restrictInheritedTools(tools, scopedTools, agent,
-          nativeTools.filter(name => tools.get(name, agent) === (fence!.definitions.get(`${agent.id}:${name}`) ?? protocolDefinitions.get(`${agent.id}:${name}`)?.definition))) }
+          nativeTools.filter(name => nativeDefinition(name) === (fence!.definitions.get(`${agent.id}:${name}`) ?? protocolDefinitions.get(`${agent.id}:${name}`)?.definition))) }
       })
       local.push(() => { inventoryReaders.delete(agent.id); release() })
     }
@@ -528,7 +552,7 @@ export async function mountLispSurface(ctx: Context, runtime: DshRuntime, config
       if(inheritedLisp&&!inheritedLisp.has(name))continue
       const definition = { name, get description() { return `${description(name)} Current Lisp approval mode: ${approvalPolicy.mode()} (profile).` }, modelFacing: true,
         parameters: lispToolSchema(name), output: { schema: {}, render: (_: unknown, result: unknown) => [{ type: 'text', text: renderResult(result) }] },
-        execute: async (args: unknown, execution: { agent?: Agent; signal?: AbortSignal; callId?: string; rootCallId?: string; token?: symbol; toolSet?: unknown; parent?: unknown }) => {
+        execute: async (args: unknown, execution: { agent?: Agent; signal?: AbortSignal; callId?: string; rootCallId?: string; token?: symbol; toolSet?: unknown; toolStep?: unknown; parent?: unknown }) => {
           try {
             const binding = owner(execution.agent), parsed = ToolInput.parse(args)
             binding.signal.throwIfAborted()
@@ -557,9 +581,9 @@ export async function mountLispSurface(ctx: Context, runtime: DshRuntime, config
               },
               toolCatalog() {
                 this.assertCurrent()
-                return tools.schemas(binding.agent, execution.toolSet).flatMap(schema => {
+                return toolSchemas(tools, binding.agent, execution.toolStep ?? execution.toolSet).flatMap(schema => {
                   if (LISP_TOOLS.includes(schema.name as LispTool) || NATIVE_SHELL_TOOLS.has(schema.name) || schema.name === 'run_code') return []
-                  const current = tools.get(schema.name, binding.agent, execution.toolSet)
+                  const current = declaredTool(tools, schema.name, binding.agent, execution.toolStep ?? execution.toolSet)
                   return current ? [{ ...schema, definitionId: definitionId(current), available: true as const }] : []
                 })
               },
@@ -567,13 +591,13 @@ export async function mountLispSurface(ctx: Context, runtime: DshRuntime, config
                 this.assertCurrent()
                 if (LISP_TOOLS.includes(name as LispTool) || NATIVE_SHELL_TOOLS.has(name) || name === 'run_code')
                   fail('CAPABILITY_DENIED', 'Recursive Lisp and shell transports are not callable through KIOKU.TOOLS.')
-                const current = tools.get(name, binding.agent, execution.toolSet)
+                const current = declaredTool(tools, name, binding.agent, execution.toolStep ?? execution.toolSet)
                 if (!current || definitionId(current) !== expectedDefinitionId)
                   fail('STALE_TOOL_DEFINITION', 'The admitted tool definition changed; refresh AVAILABLE-TOOLS.')
                 const child = { name, callId: `lisp-tool-${randomUUID()}`, agent: binding.agent,
                   parent: execution.token ?? Symbol('lisp-connected-tool'),
                   ...(execution.rootCallId ?? execution.callId ? { rootCallId: execution.rootCallId ?? execution.callId } : {}),
-                  ...(execution.toolSet ? { toolSet: execution.toolSet } : {}), arguments: args,
+                  ...(execution.toolStep ? { toolStep: execution.toolStep } : {}), ...(execution.toolSet ? { toolSet: execution.toolSet } : {}), arguments: args,
                   signal: AbortSignal.any([binding.signal, signal]) }
                 const result = await dispatchHostTool(child) as any
                 this.assertCurrent()
@@ -593,7 +617,7 @@ export async function mountLispSurface(ctx: Context, runtime: DshRuntime, config
                 const workdir = isAbsolute(directory) ? directory : `${binding.owner.root}/${directory}`
                 const child = { name: 'bash', callId: `lisp-native-${randomUUID()}`, agent: binding.agent, parent: execution.token ?? Symbol('lisp-native-command'),
                   ...(execution.rootCallId ?? execution.callId ? { rootCallId: execution.rootCallId ?? execution.callId } : {}),
-                  ...(execution.toolSet ? { toolSet: execution.toolSet } : {}),
+                  ...(execution.toolStep ? { toolStep: execution.toolStep } : {}), ...(execution.toolSet ? { toolSet: execution.toolSet } : {}),
                   arguments: { command: [input.program, ...input.argv].map(quote).join(' '), description: 'Run the requested Lisp command through native Bash',
                     workdir, timeoutMs: input.timeoutMs }, signal: AbortSignal.any([binding.signal, signal]) }
                 const commandAdmission = { current: () => {
@@ -922,7 +946,7 @@ export async function mountLispSurface(ctx: Context, runtime: DshRuntime, config
     if (!config.enabled || !isNativeSubagent(binding.agent)) return
     if ((await workflowAccess(binding.agent)).visibility !== 'full') return
     const liveParent = workerRouter(binding, phase === 'creating')
-    if (!liveParent() || !tools.schemas(binding.agent).some(tool => LISP_TOOLS.includes(tool.name as LispTool))) return
+    if (!liveParent() || !inheritedNames(binding.agent).some(name => LISP_TOOLS.includes(name as LispTool))) return
     // The router shares the execution preference, never its process,
     // heap or task lease. Each work session owns a persistent runtime.
     hostFence?.protect(binding.owner.sessionId)
@@ -943,7 +967,7 @@ export async function mountLispSurface(ctx: Context, runtime: DshRuntime, config
   }
   const requestSurface: LispAssemblyService = {
     capabilities: LISP_TOOLS.map(name => ({ name, description: description(name) })),
-    inventory: candidate => inventoryReaders.get(candidate.id)?.() ?? tools.schemas(candidate),
+    inventory: candidate => inventoryReaders.get(candidate.id)?.() ?? toolSchemas(tools, candidate),
     async stopTask(candidate) {
       const binding = owner(candidate)
       if (!manager.enabled.has(binding.owner.sessionId)) return
@@ -993,7 +1017,7 @@ export async function mountLispSurface(ctx: Context, runtime: DshRuntime, config
       // Native DSH snapshots providers before its assembly waterfall. Admission
       // can activate Lisp inside that waterfall: refresh this request, not only
       // the next one. Use native visibility plus the exact guarded definitions.
-      const schemas = tools.schemas(binding.agent).filter(schema=>development || fence!.definitions.get(`${candidate.id}:${schema.name}`) === tools.get(schema.name,binding.agent))
+      const schemas = toolSchemas(tools, binding.agent).filter(schema=>development || fence!.definitions.get(`${candidate.id}:${schema.name}`) === tools.get(schema.name,binding.agent))
       // Native scopes may intentionally expose only a subset. Preserve their
       // exact schemas instead of turning one denied capability into a turn gate.
       const sections = assembly.sections.filter(section => section.name !== 'kiokuko:lisp')
@@ -1003,7 +1027,7 @@ export async function mountLispSurface(ctx: Context, runtime: DshRuntime, config
       const projected = { ...assembly, sections, variables: { ...assembly.variables, kiokuko_lisp: guide },
         // Current DSH owns executor schemas and step admission. Do not replace
         // a selected PTC transport with native calls or widen its admitted set.
-        ...(typeof tools.setExecutor === 'function' ? {} : { tools: schemas.sort((a, b) => a.name.localeCompare(b.name)) }) }
+        ...(usesToolBatches(tools) ? {} : { tools: schemas.sort((a, b) => a.name.localeCompare(b.name)) }) }
       return projected
     },
   }

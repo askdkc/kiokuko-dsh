@@ -1,3 +1,4 @@
+import { toolSchemas } from '../../../../src/dsh/tool-registry.js'
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import {mkdtemp,mkdir,writeFile,rm,realpath} from 'node:fs/promises'
@@ -38,7 +39,7 @@ test('replacement child owns a persistent runtime, never parent authority or den
   surface=await mountLispSurface(ctx,{withDatabase:async(fn:any)=>fn(db)} as any,LispConfig.parse({enabled:true,executionMode:'development'}))
   const parent=await ctx.agents.create({sessionId:sessions.SessionId('lisp-parent'),meta:{cwd:root}})
   const service=ctx.get(LISP_ASSEMBLY_SERVICE) as LispAssemblyService,assembly={sections:[],variables:{},tools:[]} as any
-  const disabled=await service.project(parent.agent,{...assembly,tools:ctx.tools.schemas(parent.agent)}) as any
+  const disabled=await service.project(parent.agent,{...assembly,tools:toolSchemas(ctx.tools, parent.agent)}) as any
   assert.equal(disabled.tools.some((tool:any)=>tool.name==='lisp_eval'),false,'Unbound descriptors stay out of disabled model requests')
   const unavailable=await executeNativeTool(ctx,packages,{callId:'disabled-eval',name:'lisp_eval',arguments:{operationId:'disabled',code:'(+ 1 1)'},agent:parent.agent,signal:new AbortController().signal})
   assert.equal(unavailable.isError,true);assert.equal(workers.length,0)
@@ -53,7 +54,7 @@ test('replacement child owns a persistent runtime, never parent authority or den
   assert.equal((await surface.manager.status(childOwner) as any).generation,workers[0]!.generation)
   await service.project(child.agent,childAssembly)
   assert.equal(workers.length,1,'Repeated assembly retains the same worker')
-  const visible=ctx.tools.schemas(child.agent).map((s:any)=>s.name)
+  const visible=toolSchemas(ctx.tools, child.agent).map((s:any)=>s.name)
   assert.ok(visible.includes('lisp_observe'));assert.ok(!visible.includes('lisp_eval'));assert.ok(!visible.includes('lisp_apply'));assert.ok(!visible.includes('write'))
   assert.ok(projected.tools.some((tool:any)=>tool.name==='lisp_observe'))
   const read=await executeNativeTool(ctx,packages,{callId:'child-observation',name:'lisp_observe',arguments:{operationId:'observe',paths:['input.json'],format:'json'},agent:child.agent,signal:new AbortController().signal})

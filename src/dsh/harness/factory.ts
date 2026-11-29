@@ -1,3 +1,4 @@
+import { captureToolStep, usesToolBatches } from '../tool-registry.js'
 import { clearCompletedGoal, discardRejectedGoalRounds } from './goal-lifecycle.js'
 import { llmError } from '../llm-error.js'
 import { projectRuntimeContextMessages, retireLegacyRuntimeContexts } from './runtime-context.js'
@@ -203,9 +204,10 @@ export class KiokukoHarnessAgent implements Agent {
             if(!selectedModel)throw new Error(`agent "${this.id}" has no provider/model`)
             modelSelection=selectedModel
             const tools=this.ctx.get('tools',false) as any
-            toolSet=typeof tools?.resolve==='function'?await tools.resolve({agent:this,modelSelection,signal}):undefined
+            if (typeof tools?.setRoot === 'function') toolSet = await captureToolStep(tools, this)
+            else if (typeof tools?.resolve === 'function') toolSet = await tools.resolve({agent:this,modelSelection,signal})
             signal.throwIfAborted()
-            const assemblyContext={...assembleContextFor(this,signal),modelSelection,...(toolSet===undefined?{}:{toolSet})}
+            const assemblyContext={...assembleContextFor(this,signal),modelSelection,...stepToolContext(toolSet)}
             assembly=prompt?await prompt.assemble(assemblyContext):undefined
             const sections=assembly?renderContextSections(assembly):[]
             const context=this.projectRuntimeContext(sections)
@@ -246,7 +248,7 @@ export class KiokukoHarnessAgent implements Agent {
           if(again&&this.options.maxSteps!==undefined&&this.step>=this.options.maxSteps){
             throw llmError(`Kiokuko configured step budget reached (maxSteps=${this.options.maxSteps}); inspect the recorded work before continuing. Remove or raise the harness maxSteps setting for longer turns.`, 'KIOKUKO_STEP_BUDGET_REACHED')
           }
-          } finally {toolSet?.dispose()}
+          } finally {toolSet?.dispose?.()}
         }
       } catch(error) {
         blocked=true // Retained input must not turn a preparation failure into a retry loop.
@@ -281,7 +283,7 @@ export class KiokukoHarnessAgent implements Agent {
     }
     this.session.append('user/message',message,{surfaceOp:'append'})
   }
-  private async modelStep(messages:UserMessage[],signal:AbortSignal,assembly:any,modelSelection:Readonly<ModelSelection>,toolSet?:unknown):Promise<ModelStepResult> {
+  private async modelStep(messages:UserMessage[],signal:AbortSignal,assembly:any,modelSelection:Readonly<ModelSelection>,toolSet?:any):Promise<ModelStepResult> {
     if(this.systemSeq===undefined){const event=this.session.append('system/message',{turn:this.turn,step:this.step,message:createSystemMessage('')},{surfaceOp:'append'});this.systemSeq=event.seq;this.systemText=''}
     // Prefer the host-admitted snapshot over the earlier assembly, including on retry.
     const snapshot=[...messages].reverse().find(message=>message.source.kind==='runtime-context')
@@ -295,7 +297,7 @@ export class KiokukoHarnessAgent implements Agent {
       this.audit('model','retry')
     }}
   }
-  private async requestAttempt(signal:AbortSignal,assembly:any,modelSelection:Readonly<ModelSelection>,toolSet?:unknown,snapshot?:UserMessage):Promise<ModelStepResult> {
+  private async requestAttempt(signal:AbortSignal,assembly:any,modelSelection:Readonly<ModelSelection>,toolSet?:any,snapshot?:UserMessage):Promise<ModelStepResult> {
     const proposed:LlmCallConfig={...modelSelection,...(this.options.maxTokens?{maxTokens:this.options.maxTokens}:{})}
     const config=await this.dispatch.waterfall('agent/request',{turn:this.turn,step:this.step,signal},async()=>proposed)
     this.attemptedProvider=config.provider;this.retryPolicy=undefined
@@ -360,7 +362,7 @@ export class KiokukoHarnessAgent implements Agent {
       this.audit('model',signal.aborted?'cancel':'error');throw error
     }
   }
-  private async executeTool(call:ToolCallBlock,signal:AbortSignal,toolSet?:unknown,admittedTools?:ReadonlySet<string>) {
+  private async executeTool(call:ToolCallBlock,signal:AbortSignal,toolSet?:any,admittedTools?:ReadonlySet<string>) {
     const recovery=new ToolCallRecovery();const off=this.ctx.on('session/event',(session:Session,event:SessionEvent)=>{if(session===this.session)recovery.observe(event)})
     let callSeq!:SessionSeq
     const record=(result:any)=>this.session.append('tool/result',{turn:this.turn,step:this.step,
@@ -376,7 +378,8 @@ export class KiokukoHarnessAgent implements Agent {
       // Executor selection is the batch API capability, not a version fence.
       // Never resend a failed dispatch through the other API.
       const currentTools = (toolSet as { view?(scope: object): ReadonlyMap<string, unknown> } | undefined)?.view?.(this)
-      if (!signal.aborted && admittedTools?.has(call.name) && currentTools && !currentTools.has(call.name)) {
+      const declared = toolSet?.declarations?.find((entry: {name: string}) => entry.name === call.name)
+      if (!signal.aborted && (declared && tools.get(call.name, this) !== declared || admittedTools?.has(call.name) && currentTools && !currentTools.has(call.name))) {
         // A human mode change or re-registration invalidates the old step.
         // Never re-resolve here: that would authorize a replacement under a
         // model request that only saw the previous implementation.
@@ -385,8 +388,8 @@ export class KiokukoHarnessAgent implements Agent {
           message: 'The tool registration changed while this model request was in progress. This call was not executed.',
           recovery: 'Use the next step’s current tool list. If the tool remains available, issue a new call; do not replay earlier operations or override a disabled mode. For Lisp recovery, inspect lisp_status and saved result receipts before further execution.',
         }) }] }
-      } else if(typeof tools.setExecutor==='function') {
-        const batch=await tools.execute({calls:[call],agent:this,signal,...(toolSet===undefined?{}:{toolSet})})
+      } else if(usesToolBatches(tools)) {
+        const batch=await tools.execute({calls:[call],agent:this,signal,...stepToolContext(toolSet)})
         if(!Array.isArray(batch?.results)||batch.results.length!==1||batch.results[0].callId!==call.id)
           throw new Error('Tool executor did not settle the exact requested call')
         nativeConcluded=batch.concluded===true
@@ -482,4 +485,9 @@ export class KiokukoAgentFactory implements AgentFactory {
     } catch(error) { await handle.dispose();throw error }
   }
   async dispose() { this.closed=true;await Promise.all([...this.handles].map(h=>h.dispose())) }
+}
+
+function stepToolContext(step: any) {
+  if (!step) return {}
+  return typeof step.declares === 'function' ? { toolStep: step } : { toolSet: step }
 }

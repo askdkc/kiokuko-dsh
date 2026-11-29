@@ -1,3 +1,4 @@
+import { declaredTool } from '../../../src/dsh/tool-registry.js'
 import assert from 'node:assert/strict'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
@@ -12,20 +13,20 @@ async function mountPromptProjections(ctx: any, packages: string, fibers: any[])
 /** Install the selected host's actual native executor, not a registry shim. */
 export async function mountNativeTools(ctx: any, tools: any, packages: string, fibers: any[]): Promise<void> {
   await mountPromptProjections(ctx, packages, fibers)
-  const current = typeof tools.default?.prototype?.setExecutor === 'function'
+  const current = typeof tools.default?.prototype?.setRoot === 'function'
   fibers.push(await ctx.plugin(tools.default, current ? {} : { mode: 'native' }))
   if (current) {
-    const executor = await import(pathToFileURL(join(packages, '@deepseek-ai/dsh-tool-executor-native/lib/index.js')).href)
+    const executor = await import(pathToFileURL(join(packages, '@deepseek-ai/dsh-tool-registry-native/lib/index.js')).href)
     fibers.push(await ctx.plugin(executor, {}))
   }
 }
 
 /** Preserve direct model batches and nested host calls as distinct native paths. */
 export async function executeNativeTool(ctx: any, packages: string, input: any): Promise<any> {
-  if (typeof ctx.tools.setExecutor !== 'function') return ctx.tools.execute(input)
+  if (typeof ctx.tools.setRoot !== 'function') return ctx.tools.execute(input)
   if (input.parent !== undefined) {
     const { ToolExecutionPipeline } = await import(pathToFileURL(join(packages, '@deepseek-ai/dsh-tools/lib/pipeline.js')).href)
-    const pipeline = new ToolExecutionPipeline(ctx)
+    const pipeline = new ToolExecutionPipeline(ctx, { get: (name: string, agent: unknown, step: any) => declaredTool(ctx.tools, name, agent, step) })
     const prepared = await pipeline.prepare(input)
     const outcome = prepared.kind === 'dispatch' ? await pipeline.dispatch(prepared.exec) : prepared
     return pipeline.complete(prepared.exec, outcome)
@@ -33,7 +34,7 @@ export async function executeNativeTool(ctx: any, packages: string, input: any):
   const batch = await ctx.tools.execute({
     calls: [{ type: 'tool-call', id: input.callId, name: input.name, arguments: JSON.stringify(input.arguments) }],
     agent: input.agent, signal: input.signal,
-    ...(input.toolSet ? { toolSet: input.toolSet } : {}),
+    ...(input.toolStep ? { toolStep: input.toolStep } : {}),
   })
   assert.equal(batch.results.length, 1, 'a one-call native batch must settle exactly once')
   return batch.results[0].result
@@ -43,18 +44,18 @@ export async function executeNativeTool(ctx: any, packages: string, input: any):
 export async function mountToolExecutor(ctx: any, tools: any, packages: string, mode: 'native' | 'ptc', fibers: any[]): Promise<void> {
   if (mode === 'native') return mountNativeTools(ctx, tools, packages, fibers)
   await mountPromptProjections(ctx, packages, fibers)
-  assert.equal(typeof tools.default?.prototype?.setExecutor, 'function', 'PTC fixtures require the selected executor API')
+  assert.equal(typeof tools.default?.prototype?.setRoot, 'function', 'PTC fixtures require the selected executor API')
   fibers.push(await ctx.plugin(tools.default, {}))
-  const executor = await import(pathToFileURL(join(packages, '@deepseek-ai/dsh-tool-executor-ptc/lib/index.js')).href)
+  const executor = await import(pathToFileURL(join(packages, '@deepseek-ai/dsh-tool-registry-ptc/lib/index.js')).href)
   fibers.push(await ctx.plugin(executor, {}))
   const assembly = await ctx.systemPrompt.assemble({})
   assert.deepEqual(assembly.tools.map((tool: any) => tool.name), ['run_code'])
-  assert.equal(ctx.tools.get('run_code'), undefined, 'current PTC transport belongs to its executor, not the registry')
+  assert.equal(ctx.tools.get('run_code')?.name, 'run_code', 'the PTC registry owns its program entry')
   assert.equal(typeof ctx.get('ptcRuntime').run, 'function')
 }
 
 /** Mount only the executor after a fixture has installed its registry and prompt. */
 export async function mountNativeExecutor(ctx: any, packages: string, fibers: any[] = []): Promise<void> {
-  const executor = await import(pathToFileURL(join(packages, '@deepseek-ai/dsh-tool-executor-native/lib/index.js')).href)
+  const executor = await import(pathToFileURL(join(packages, '@deepseek-ai/dsh-tool-registry-native/lib/index.js')).href)
   fibers.push(await ctx.plugin(executor, {}))
 }

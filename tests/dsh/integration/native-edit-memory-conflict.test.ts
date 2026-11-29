@@ -77,6 +77,11 @@ for (const outcome of (kind === 'root' ? ['write', 'prepare-then-write', 'native
       for (const plugin of [llm,sessions,projection,prompt,tools,agents,skills,fs,directory,policy,files])
         fibers.push(await ctx.plugin(plugin.default??plugin,plugin===fs?{cwd:root}:plugin===directory?{defaultDirectory:root}:plugin===prompt?{persona:''}:undefined))
       if(presentation==='native')await mountNativeExecutor(ctx,packages,fibers)
+      if(presentation==='ptc'){
+        for(const name of ['dsh-subprocess-local','dsh-sandbox-local','dsh-sandbox-policy','dsh-ptc-runtime-node'])
+          fibers.push(await ctx.plugin((await load(name)).default,name==='dsh-sandbox-policy'?{mode:'read-only',workspaceRoot:root}:name==='dsh-ptc-runtime-node'?{timeoutMs:10000}:undefined))
+        fibers.push(await ctx.plugin(await load('dsh-tool-registry-ptc'),{}))
+      }
       fibers.push(await ctx.plugin(loop.default,{agents:[]}))
       ctx.on('agent/error',(event:any)=>errors.push(String(event.error)))
       if(outcome==='native-denial')ctx.tools.guard((execution:any)=>execution.name===operation?(deniedAttempts++,'NATIVE_FILE_DENIED'):undefined)
@@ -87,11 +92,6 @@ for (const outcome of (kind === 'root' ? ['write', 'prepare-then-write', 'native
       if(mode==='core')mounted=await core.mountCore(ctx,config,[])
       else {adapter=full.createDshHostAdapter(ctx,{...config,agenticReplay:{enabled:false},toolExposure:{mode:'full'},deepPlanning:{enabled:false}});mounted=await full.mountDshComposition(ctx,adapter.host)}
       handle=await ctx.agents.create({sessionId:sessions.SessionId(sessionId),agentOptions:{provider:'fixture',model:'mock'},meta:{cwd:root}})
-      if(presentation==='ptc'){
-        for(const name of ['dsh-subprocess-local','dsh-sandbox-local','dsh-sandbox-policy','dsh-ptc-runtime-node'])
-          fibers.push(await ctx.plugin((await load(name)).default,name==='dsh-sandbox-policy'?{mode:'read-only',workspaceRoot:root}:name==='dsh-ptc-runtime-node'?{timeoutMs:10000}:undefined))
-        fibers.push(await ctx.plugin(await load('dsh-tool-executor-ptc'),{}))
-      }
       const call=(id:string,name:string,args:object)=>presentation==='native'?mock.toolCallResponse(id,name,args)
         :mock.toolCallResponse(id,'run_code',{description:'Continue the requested file update',code:name === 'prepare_requested_work' ? `return await tools.prepare_requested_work(${JSON.stringify(args)})` : `console.log(JSON.stringify(await tools.${name}(${JSON.stringify(args)})))`})
       const message=llm.createUserMessage({source:{kind:'user'},content:[{type:'text',text:task}]})

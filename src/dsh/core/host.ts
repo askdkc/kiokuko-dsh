@@ -1,3 +1,4 @@
+import { toolSchemas, hasToolSchemas } from '../tool-registry.js'
 import { CODING_LOOP_SKILLS } from '../standard-skills.js'
 import { ownedExplanationCalls } from '../explanation-provenance.js'
 import { auxiliaryDatabase } from '../auxiliary-database.js'
@@ -1333,7 +1334,7 @@ export async function mountCore(
       if (!snapshot.complete)
         throw new Error('Native capability inventory is incomplete')
       const schemas = stableLispCapabilities(
-        await tools.schemas(payload.agent),
+        await toolSchemas(tools, payload.agent),
         payload.agent,
       )
       request = {
@@ -1363,7 +1364,7 @@ export async function mountCore(
           if (!latest.complete)
             throw new Error('Native capability inventory is incomplete')
           const latestSchemas = stableLispCapabilities(
-            await tools.schemas(payload.agent),
+            await toolSchemas(tools, payload.agent),
             payload.agent,
           )
           const capabilities = [
@@ -1426,7 +1427,7 @@ export async function mountCore(
             if (!latest.complete)
               throw new Error('Native capability inventory is incomplete')
             const latestSchemas = stableLispCapabilities(
-              await tools.schemas(payload.agent),
+              await toolSchemas(tools, payload.agent),
               payload.agent,
             )
             const latestCapabilities = [
@@ -1592,7 +1593,7 @@ export async function mountCore(
     if (
       !skills?.registerProvider ||
       !skills.snapshot ||
-      !tools?.schemas ||
+      !hasToolSchemas(tools) ||
       !tools.guard ||
       !tools.register ||
       !sessions?.get ||
@@ -1861,7 +1862,7 @@ export async function mountCore(
                   if (!snapshot.complete)
                     throw new Error('Native capability inventory is incomplete')
                   const schemas = stableLispCapabilities(
-                    await tools.schemas(execution.agent),
+                    await toolSchemas(tools, execution.agent),
                     execution.agent,
                   )
                   const capabilities = [
@@ -2263,7 +2264,7 @@ export async function mountCore(
                           'Native capability inventory is incomplete',
                         )
                       const latestSchemas = stableLispCapabilities(
-                        await tools.schemas(agent),
+                        await toolSchemas(tools, agent),
                         agent,
                       )
                       const latestCapabilities = [

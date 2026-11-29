@@ -1,3 +1,4 @@
+import { toolSchemas } from '../../../src/dsh/tool-registry.js'
 import { executeNativeTool } from '../helpers/native-tools.js'
 import { continuableSessionIds } from '../helpers/subagent-receipts.js'
 import { answerTaskStartup } from '../helpers/task-startup-fixture.js'
@@ -62,7 +63,7 @@ for (const mode of ['unprepared-spawn', 'unprepared-fork', 'foreground', 'parall
   try {
     await mkdir(repository)
     await writeFile(join(repository, 'authority.txt'), 'original')
-    await mkdir(profileDir, { recursive: true })
+    appBoot.initProfile(profileDir, ['@deepseek-ai/dsh-base', '@deepseek-ai/dsh-web-app'])
     const base = join(packageRoot, '@deepseek-ai/dsh-base')
     const web = join(packageRoot, '@deepseek-ai/dsh-web-app')
     const bundle = JSON.parse(readFileSync(join(web, 'package.json'), 'utf8')).dsh.bundle
@@ -253,7 +254,7 @@ for (const mode of ['unprepared-spawn', 'unprepared-fork', 'foreground', 'parall
     parent = await ctx.agents.create({ sessionId: session.SessionId('standard-parent'),
       agentOptions: { provider: 'mock', model: 'mock' }, meta: { cwd: repository },
       setup: (agentCtx: any) => ctx.agentPresets.mount(agentCtx, 'standard').then(() => undefined) })
-    const names = ctx.tools.schemas(parent.agent).map((schema: any) => schema.name)
+    const names = toolSchemas(ctx.tools, parent.agent).map((schema: any) => schema.name)
     assert.ok(names.includes('subagent'))
     assert.ok(names.includes('subagent_fork'))
     if (fork) {
