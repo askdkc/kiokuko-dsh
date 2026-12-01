@@ -127,6 +127,15 @@ async function poll(fn, timeout = 60000) {
   }
   throw new Error("Models Web acceptance timed out");
 }
+async function chooseProvider(panel, name) {
+  const group = panel.getByRole("group", { name: "Add connection", exact: true });
+  const trigger = group.getByRole("button", { name: "Choose provider…", exact: true });
+  await trigger.click();
+  await group.getByRole("button", { name, exact: true }).click();
+  assert.equal(await trigger.getAttribute("aria-expanded"), "false");
+  const heading = panel.getByRole("heading", { name: name + " · not saved yet", exact: true });
+  await poll(() => heading.evaluate(element => element === document.activeElement));
+}
 async function verifyPackedOpenCodeReplayRecovery() {
   const { encodePrompt } = await import(pathToFileURL(join(root, "dist/dsh/models/vendor/opencode-codec.js")).href);
   const model = { id: "fixture-model", name: "Fixture model", protocol: "chat", contextWindow: 16384,
@@ -313,9 +322,14 @@ try {
   };
   // The user-visible path: add a provider, paste its key, then one action that
   // stores both and discovers the models this endpoint serves.
-  await panel
-    .getByLabel("Add connection", { exact: true })
-    .selectOption("infron");
+  // Non-loopback HTTP origins expose getRandomValues but lack randomUUID.
+  await page.evaluate(() => Object.defineProperty(crypto, "randomUUID", { configurable: true, value: undefined }));
+  try {
+    await chooseProvider(panel, "Infron");
+    await panel.getByLabel("API key / bearer token", { exact: true }).waitFor();
+  } finally {
+    await page.evaluate(() => { delete crypto.randomUUID; });
+  }
   await advanced(panel);
   await panel.getByLabel("Base URL", { exact: true }).fill(endpoint);
   let failSave=true;
@@ -438,9 +452,7 @@ try {
       if (await offer.isVisible().catch(() => false)) await declinePendingMemoryOffer(page);
     }
   }
-  await commandPanel
-    .getByLabel("Add connection", { exact: true })
-    .selectOption("nous");
+  await chooseProvider(commandPanel, "Nous / Hermes");
   await commandPanel
     .getByRole("button", { name: "Log in", exact: true })
     .click();
@@ -483,9 +495,7 @@ try {
   assert.ok(!logs.includes("private-gateway-key"));
   // A provider that discloses no capacities must still produce usable models:
   // the stored row takes the pi-ai profile defaults instead of being dropped.
-  await panel
-    .getByLabel("Add connection", { exact: true })
-    .selectOption("custom");
+  await chooseProvider(panel, "Custom connection");
   await advanced(panel);
   await panel
     .getByLabel("Base URL", { exact: true })

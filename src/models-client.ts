@@ -128,6 +128,12 @@ function KiokukoModelsPanel(props: Record<string, unknown>): unknown {
   // shut under the user mid-task.
   const [advanced, setAdvanced] = useState(false),
     [manualOpen, setManualOpen] = useState(false);
+  const [providersOpen, setProvidersOpen] = useState(false);
+  const editorHeading = useRef<HTMLHeadingElement | null>(null);
+  const draftId = connection?.authState ? undefined : connection?.id;
+  useEffect(() => {
+    if (draftId) editorHeading.current?.focus();
+  }, [draftId]);
   const operation = useRef<string | undefined>(undefined),
     mounted = useRef(true),
     working = useRef(false),
@@ -293,8 +299,10 @@ function KiokukoModelsPanel(props: Record<string, unknown>): unknown {
   };
   const newConnection = (kind: string) => {
     const spec = MODEL_CONNECTION_DEFAULTS[kind]!;
+    // getRandomValues is available on HTTP origins where randomUUID is absent.
+    const [suffix] = crypto.getRandomValues(new Uint32Array(1));
     setConnection({
-      id: "kiokuko-" + kind + "-" + crypto.randomUUID().slice(0, 8),
+      id: "kiokuko-" + kind + "-" + suffix!.toString(16).padStart(8, "0"),
       kind,
       name: spec[0],
       baseURL: spec[1],
@@ -306,6 +314,7 @@ function KiokukoModelsPanel(props: Record<string, unknown>): unknown {
     setKey("");
     setError("");
     setNotice("");
+    setProvidersOpen(false);
   };
   const update = (field: string, value: unknown) =>
     setConnection({ ...connection, [field]: value });
@@ -461,25 +470,24 @@ function KiokukoModelsPanel(props: Record<string, unknown>): unknown {
           button("Cancel pair changes", () => restorePairDraft(state)),
         ],
       }),
-      jsx("label", {
-        children: jsxs(Fragment, {
-          children: [
-            "Add connection",
-            jsxs("select", {
-              "aria-label": "Add connection",
-              value: "",
-              disabled: busy,
-              onChange: (e: any) => newConnection(e.target.value),
-              children: [
-                jsx("option", { value: "", children: "Choose provider…" }),
-                ...Object.entries(MODEL_CONNECTION_DEFAULTS).map(([id, spec]) =>
-                  jsx("option", { value: id, children: spec[0] }, id),
-                ),
-              ],
-            }),
-          ],
-        }),
-      }),
+      jsxs("fieldset", {
+        disabled: busy,
+        children: [
+          jsx("legend", { children: "Add connection" }),
+          jsx("button", {
+            type: "button",
+            "aria-expanded": providersOpen,
+            onClick: () => setProvidersOpen(!providersOpen),
+            children: "Choose provider…",
+          }),
+          providersOpen && jsx("div", {
+            className: "kiokuko-models-actions",
+            children: Object.entries(MODEL_CONNECTION_DEFAULTS).map(([id, spec]) =>
+              jsx("button", { type: "button", onClick: () => newConnection(id), children: spec[0] }, id),
+            ),
+          }),
+        ],
+      }, "add-connection"),
       jsx("ul", {
         children: state.connections.map((c: any) =>
           jsx(
@@ -501,6 +509,8 @@ function KiokukoModelsPanel(props: Record<string, unknown>): unknown {
               key: "editor",
               children: [
                 jsxs("h3", {
+                  ref: editorHeading,
+                  tabIndex: -1,
                   children: [
                     connection.name,
                     jsx("span", {
