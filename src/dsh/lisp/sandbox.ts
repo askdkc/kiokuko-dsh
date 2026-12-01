@@ -71,7 +71,7 @@ export async function sandboxLaunch(layout: SandboxLayout, program: string, args
     }
     const namespaceStartFd = 6
     return { command: await executable('bwrap'), args: ['--unshare-all', '--die-with-parent', '--new-session', '--info-fd', '5', '--block-fd', String(namespaceStartFd), '--clearenv', ...Object.entries(env).flatMap(([k,v]) => ['--setenv', k, v]),
-      ...binds, ...(inherited ? ['--perms','0555','--ro-bind-data',String(inherited[0]!.childFd),binary] : []), '--proc', '/proc', '--dev', '/dev', '--bind', layout.scratch, layout.scratch, '--bind', layout.cache, layout.cache,
+      ...binds, ...(inherited ? ['--perms','0555','--file',String(inherited[0]!.childFd),binary] : []), '--proc', '/proc', '--dev', '/dev', '--bind', layout.scratch, layout.scratch, '--bind', layout.cache, layout.cache,
       '--seccomp', '4', '--chdir', cwd, '--', binary, ...args], env, cwd, seccompPath, namespaceInfo: true, namespaceStartFd, ...(inherited ? { inherited } : {}) }
   }
   return fail('UNSUPPORTED_OS', 'Common Lisp は macOS と Linux で利用できます。')

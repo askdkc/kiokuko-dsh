@@ -57,8 +57,9 @@ test('protected launch pins relocated host Node without trusting adjacent execut
         assert.deepEqual(pinned.inherited,[{parentFd:descriptor.fd,childFd:7}]);
         if(process.platform==='linux'){
           assert.equal(pinned.args.at(-1),'/kiokuko-lisp');
-          const bind=pinned.args.indexOf('--ro-bind-data');
-          assert.deepEqual(pinned.args.slice(bind,bind+3),['--ro-bind-data','7','/kiokuko-lisp']);
+          assert.ok(!pinned.args.includes('--ro-bind-data'));
+          const copy=pinned.args.indexOf('--file');
+          assert.deepEqual(pinned.args.slice(copy,copy+3),['--file','7','/kiokuko-lisp']);
         }else{
           const stat=await descriptor.stat({bigint:true});
           assert.equal(pinned.args.at(-1),'/.vol/'+stat.dev+'/'+stat.ino);
