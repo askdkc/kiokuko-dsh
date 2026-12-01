@@ -696,11 +696,12 @@ for (const followup of [false,true]) test(`consumed steering schedules no empty 
  } finally {await handle?.dispose();await f.close()}
 })
 
-for (const change of ['replace', 'disable', 'unknown'] as const) test(`Lisp tool registration ${change} during a model request settles without replay`, async () => {
+for (const name of ['lisp_inspect', 'read_record'])
+for (const change of ['replace', 'disable', 'unknown'] as const) test(`${name} registration ${change} during a model request settles without replay`, async () => {
   const f = await fixture(false, undefined, true)
   let handle: any, release: (() => void) | undefined, bodies = 0, requests = 0
   const register = () => f.ctx.tools.register({
-    name: 'lisp_inspect', description: 'Read a saved result without starting Lisp.', parameters: { type: 'object' },
+    name, description: 'Read a saved result.', parameters: { type: 'object' },
     output: { schema: {}, render: () => [{ type: 'text' as const, text: 'saved result: 42' }] },
     execute: async () => { bodies++; return 42 },
   })
@@ -715,21 +716,27 @@ for (const change of ['replace', 'disable', 'unknown'] as const) test(`Lisp tool
       } else if (change !== 'replace' || requests > 2) { yield* next(); return }
       yield { type: 'block-start', index: 0, blockType: 'tool-call' }
       yield { type: 'block-end', index: 0, block: { type: 'tool-call', id: `inspect-${requests}` as any,
-        name: 'lisp_inspect', arguments: '{"resultOperationId":"saved-before-recovery"}' } }
+        name, arguments: '{"resultOperationId":"saved-before-recovery"}' } }
       yield { type: 'finish', reason: { kind: 'tool-calls' } }
     })
-    handle = await f.ctx.agents.create({ sessionId: SessionId(`lisp-registration-${change}`) })
+    handle = await f.ctx.agents.create({ sessionId: SessionId(`${name}-registration-${change}`) })
     handle.agent.followup(createUserMessage({ content: [{ type: 'text', text: 'Inspect the saved result.' }], source: { kind: 'user' } }))
     await handle.agent.whenIdle()
     const results = handle.agent.session.snapshotEvents().filter((event: any) => event.type === 'tool/result')
     assert.equal(results.length, change === 'replace' ? 2 : 1)
     assert.equal(results[0].data.message.isError, true)
-    const first = JSON.stringify(results[0].data.message.content)
+    const first = results[0].data.message.content[0].text
     if (change === 'unknown') assert.match(first, /unknown tool/)
     else {
-      assert.match(first, /TOOL_SURFACE_CHANGED/)
-      assert.match(first, /not executed/)
-      assert.doesNotMatch(first, /unknown tool/)
+      const error = JSON.parse(first)
+      assert.equal(error.code, 'TOOL_SURFACE_CHANGED')
+      assert.equal(error.tool, name)
+      assert.equal(error.executed, false)
+      assert.equal(error.reason, change === 'disable' ? 'registration_removed' : 'registration_replaced')
+      assert.match(error.message, /not executed/)
+      assert.match(error.recovery, change === 'disable' ? /unavailable/i : /new definition/i)
+      if (name === 'lisp_inspect') assert.match(error.recovery, /lisp_status/)
+      else assert.doesNotMatch(error.recovery, /lisp|receipt/i)
     }
     assert.equal(bodies, change === 'replace' ? 1 : 0, 'never execute a revoked registration or replay automatically')
     if (change === 'replace') {

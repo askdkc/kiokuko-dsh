@@ -33,6 +33,20 @@ export async function captureToolStep(tools: any, agent: object): Promise<Declar
   return ToolStep.capture(tools, agent)
 }
 
+/** A live lookup explains why the pinned call is stale. It never authorizes dispatch. */
+export function toolRegistrationChange(
+  tools: { get(name: string, scope: object): unknown }, name: string, agent: object,
+  step?: { declarations?: readonly { name: string }[]; view?(scope: object): ReadonlyMap<string, unknown> },
+  admittedTools?: ReadonlySet<string>,
+): 'registration_removed' | 'registration_replaced' | undefined {
+  const declared = step?.declarations?.find(entry => entry.name === name)
+  const withdrawn = admittedTools?.has(name) && step?.view?.(agent)?.has(name) === false
+  if (!declared && !withdrawn) return
+  const current = tools.get(name, agent)
+  if (!current) return 'registration_removed'
+  if (withdrawn || current !== declared) return 'registration_replaced'
+}
+
 // PTC exposes only its program entry through tools.get(). Resolve a program binding
 // from the selected registry, honoring both live scope and the step's pinned bindings.
 // DSH alpha.3 exposes bindings publicly on the registry but selects the root internally.

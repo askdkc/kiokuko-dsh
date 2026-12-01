@@ -1,4 +1,5 @@
-import { captureToolStep, usesToolBatches } from '../tool-registry.js'
+import { captureToolStep, toolRegistrationChange, usesToolBatches } from '../tool-registry.js'
+import { LISP_TOOLS } from '../lisp/contracts.js'
 import { clearCompletedGoal, discardRejectedGoalRounds } from './goal-lifecycle.js'
 import { llmError } from '../llm-error.js'
 import { projectRuntimeContextMessages, retireLegacyRuntimeContexts } from './runtime-context.js'
@@ -377,16 +378,17 @@ export class KiokukoHarnessAgent implements Agent {
       let result:any,nativeConcluded:boolean|undefined
       // Executor selection is the batch API capability, not a version fence.
       // Never resend a failed dispatch through the other API.
-      const currentTools = (toolSet as { view?(scope: object): ReadonlyMap<string, unknown> } | undefined)?.view?.(this)
-      const declared = toolSet?.declarations?.find((entry: {name: string}) => entry.name === call.name)
-      if (!signal.aborted && (declared && tools.get(call.name, this) !== declared || admittedTools?.has(call.name) && currentTools && !currentTools.has(call.name))) {
-        // A human mode change or re-registration invalidates the old step.
-        // Never re-resolve here: that would authorize a replacement under a
-        // model request that only saw the previous implementation.
+      const reason = !signal.aborted && toolRegistrationChange(tools, call.name, this, toolSet, admittedTools)
+      if (reason) {
+        let recovery = reason === 'registration_removed'
+          ? 'This tool is currently unavailable. Continue with the tools offered in the next step.'
+          : 'Review the new definition in the next step before deciding whether to issue a new call.'
+        if (LISP_TOOLS.some(name => name === call.name))
+          recovery += ' If earlier Lisp operations need verification, check lisp_status and saved result receipts when available.'
         result = { isError: true, content: [{ type: 'text', text: JSON.stringify({
-          code: 'TOOL_SURFACE_CHANGED', tool: call.name, executed: false,
+          code: 'TOOL_SURFACE_CHANGED', tool: call.name, reason, executed: false,
           message: 'The tool registration changed while this model request was in progress. This call was not executed.',
-          recovery: 'Use the next step’s current tool list. If the tool remains available, issue a new call; do not replay earlier operations or override a disabled mode. For Lisp recovery, inspect lisp_status and saved result receipts before further execution.',
+          recovery,
         }) }] }
       } else if(usesToolBatches(tools)) {
         const batch=await tools.execute({calls:[call],agent:this,signal,...stepToolContext(toolSet)})
