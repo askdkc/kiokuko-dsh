@@ -1,0 +1,29 @@
+name: Linux Lisp tool restart check
+on:
+  push:
+    branches: [ci/lisp-linux-tool-restart]
+permissions:
+  contents: read
+jobs:
+  restart:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 'lts/*'
+      - run: |
+          sudo apt-get update -o Dir::Etc::sourcelist=/etc/apt/sources.list.d/ubuntu.sources -o Dir::Etc::sourceparts=-
+          sudo apt-get install -y sbcl bubblewrap
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+      - run: npm ci --ignore-scripts
+      - name: Build the installed Lisp image
+        run: |
+          node --import tsx --input-type=module -e "import {buildInstalledLisp} from './src/dsh/lisp/installed-runtime.ts'; const image=await buildInstalledLisp('lisp'); await image.descriptor.close()"
+      - name: Define, persist, restart, call and compose tools on the installed image
+        env:
+          KIOKUKO_REQUIRE_LISP_RUNTIME: '1'
+        run: node --import tsx --test --test-reporter=tap tests/dsh/unit/lisp/sandbox-runtime.test.ts tests/dsh/integration/lisp/task-tools.test.ts
