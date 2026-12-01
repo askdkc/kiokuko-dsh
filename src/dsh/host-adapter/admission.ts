@@ -17,6 +17,7 @@ import {
 } from '../../memory/application.js'
 import { createMemoryReuseRuntime } from '../memory-reuse.js'
 import type { DecisionService } from '../decisions/service.js'
+import { taskStartupReceipt } from '../task-startup.js'
 import { dshTurnRequestId } from '../intake-profile-resolver.js'
 import {
   classifyTaskForIntake,
@@ -156,7 +157,7 @@ import {
   readExecutionOwner,
 } from '../orchestration/execution-owner.js'
 import { initializeCodingWorkflow } from '../coding-workflow/store.js'
-import { codingWorkRequested } from '../coding-workflow/intent.js'
+import { codingContinuation, codingWorkRequested } from '../coding-workflow/intent.js'
 import { initializeTaskCompletion } from '../task-completion.js'
 import type { DshLlm } from '../session-memory-finalizer.js'
 
@@ -373,11 +374,16 @@ export function createAdmission({
     })
     if (authority) {
       const requestId = dshTurnRequestId({ dshSessionId: event.sessionId, turn: event.turn })
-      const startup = (await decisions.readStartup(requestId))?.startup
+      const turnChoice = (await decisions.readStartup(requestId))?.startup
+      // Intake may already have frozen this turn's decision configuration before
+      // a continuation was identified as coding. Its exact startup receipt still owns the choice.
+      const receiptId = !turnChoice && codingContinuation(event.task)
+        ? taskStartupReceipt(event.sessionId, event.cwd, event.turn, event.task).key : undefined
+      const startup = turnChoice ?? (receiptId ? (await decisions.readStartup(receiptId))?.startup : undefined)
       const lisp = native.get(LISP_CODING_SERVICE, false) as LispCodingService | undefined
       const recorded = event.nativeAgent && lisp?.choiceFor?.(event.nativeAgent as any, event.task)
       const choice = recorded ?? (startup && !startup.cancelled
-        ? { choice: startup.lisp ? 'yes' as const : 'no' as const, answerRef: `task-startup:${requestId}` }
+        ? { choice: startup.lisp ? 'yes' as const : 'no' as const, answerRef: receiptId ?? `task-startup:${requestId}` }
         : undefined)
       event.signal.throwIfAborted()
       await runtime.withDatabase(database => {

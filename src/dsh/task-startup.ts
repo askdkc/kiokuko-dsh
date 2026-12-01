@@ -11,6 +11,11 @@ import type { LispCodingInput, LispCodingService } from './lisp/coding-choice.js
 import { applyStartupDefault, isStartupDefault, startupOptionLabel, stripRecommendedSuffix, type StartupDefaults } from './startup-defaults.js'
 
 export type TaskStartupChoice = NonNullable<DecisionConfiguration['startup']>
+export function taskStartupReceipt(sessionId: string, root: string, turn: number, task: string) {
+  const prefix = `task-startup:${canonicalContentHash([sessionId, root])}:`
+  const before = `${prefix}${String(turn).padStart(16, '0')}:`
+  return { prefix, before, key: `${before}${canonicalContentHash(task)}` }
+}
 export const TASK_STARTUP_OPTIONS = [
   'decision ON / Lisp ON', 'decision ON / Lisp OFF',
   'decision OFF / Lisp ON', 'decision OFF / Lisp OFF', '取消・作業を保持',
@@ -46,14 +51,12 @@ export class TaskStartup {
   }) {}
   prepare(input: LispCodingInput & { sessionId: string; clarificationFrom?: { turn: number; task: string } }): Promise<void> {
     const root = this.host.root(input.agent)
-    const prefix = `task-startup:${canonicalContentHash([input.sessionId, root])}:`
-    const turn = String(input.turn).padStart(16, '0')
-    const key = `${prefix}${turn}:${canonicalContentHash(input.task)}`
+    const { prefix, before, key } = taskStartupReceipt(input.sessionId, root, input.turn, input.task)
     const old = this.active.get(input.agent)
     if (old?.key === key) return old.pending
     old?.controller.abort()
     const controller = new AbortController(), signal = AbortSignal.any([input.signal, controller.signal])
-    const pending = this.choose({ ...input, signal }, key, prefix, `${prefix}${turn}:`)
+    const pending = this.choose({ ...input, signal }, key, prefix, before)
     this.active.set(input.agent, { key, controller, pending })
     void pending.catch(error => {
       if (this.active.get(input.agent)?.pending === pending && error?.code !== 'ASK_CANCELLED') this.active.delete(input.agent)

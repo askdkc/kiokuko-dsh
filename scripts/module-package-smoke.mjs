@@ -98,7 +98,9 @@ try {
   for (const plugin of [llm, session, projection, systemPrompt, tools, agents, skills, commands, tokenMeter]) { if (plugin === tools) await mountNativeTools(ctx, tools, nativeRoot, fibers); else fibers.push(await ctx.plugin(plugin.default, plugin === systemPrompt ? { persona: '' } : undefined)) }
   fibers.push(await ctx.plugin(loop.default, { agents: [] }))
   fibers.push(await ctx.plugin({ name: 'module-questions', apply(context) { context.provide('userQuestions', { async ask(request) { const question = request.questions[0]; questions.push(question.id); const scopeAnswer = answerFixtureScope(request); if (scopeAnswer) return scopeAnswer; if (question.id.startsWith('repository-learning:')) { assert.equal(question.options[1].label, '今回は保存しない'); return { answers: [{ id: question.id, selected: ['今回は保存しない'] }] } }; if (question.id.startsWith('task-startup:')) { const answer = answerTaskStartup(request, 'decision ON / Lisp OFF'); assert.ok(!startupQuestions.has(question.id), 'same packed startup question must not repeat'); startupQuestions.add(question.id); return answer }; if (question.id === 'taskType') return { answers: [{ id: question.id, selected: ['文章作成'] }] }; if (question.id.startsWith('coding-lisp-') || question.id.startsWith('lisp-early-')) return { answers: [{ id: question.id, selected: ['使わない'] }] }; if (question.id === 'execution-mode') return { answers: [{ id: question.id, selected: ['通常実行'] }] }; throw new Error('Unexpected packed question: '+question.id) } }) } }))
-  fibers.push(await ctx.plugin(compaction.default, { thresholdRatio: .8 }))
+  // The pressure fixture advertises a 20k window; leave space for a usable
+  // conversation and summary within that same model's budget.
+  fibers.push(await ctx.plugin(compaction.default, { thresholdRatio: .8, headroomTokens: 1024, maxTokens: 1024 }))
   fibers.push(await ctx.plugin({ name: 'semantic-fixture-credentials', apply(context) { context.provide('credentials', {
     resolve: async () => semanticReady || intentReady ? { value: 'fixture-only', source: 'env' } : undefined,
     describe: async () => ({ configured: semanticReady || intentReady, writable: false }),

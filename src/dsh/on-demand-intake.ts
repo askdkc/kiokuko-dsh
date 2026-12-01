@@ -1,4 +1,4 @@
-import { browseToolEffect } from './coding-workflow/intent.js'
+import { browseToolEffect, codingContinuation } from './coding-workflow/intent.js'
 import { programBinding, type DeclaredStep } from './tool-registry.js'
 import { preparationCarrierResult } from './preparation-carrier-result.js'
 import { measureIntakePhase, withIntakeTiming, type IntakePhase } from './intake-timing.js'
@@ -1588,12 +1588,16 @@ export class OnDemandIntake {
     state.taskType = taskType
     const preparationContextDigest = state.requestIntentContextDigest
     const operation = (async () => {
+      const input = { ...state.input, signal: AbortSignal.any([state.input.signal, signal]) }
+      // A bare continuation only identifies coding once intake resolves the requested work.
+      if (resolved?.action === 'change' && resolved.changeScope === 'implementation' && codingContinuation(state.task)) {
+        await this.host.prepareNativeCoding?.(input, state.task, state.requestIntentContext, this.nativeContinuation(input))
+        this.assertCurrent(state)
+        input.signal.throwIfAborted()
+      }
       // Retain exact original messages. The only caller-supplied input is an advisory task type.
       const admitted = await this.measure(state.input, 'preparation', () => this.host.prepare(
-        {
-          ...state.input,
-          signal: AbortSignal.any([state.input.signal, signal]),
-        },
+        input,
         taskType,
         requestIntent ?? state.requestIntent,
         state.requestIntentContext,
