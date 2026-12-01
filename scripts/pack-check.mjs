@@ -5,6 +5,7 @@ import { openGuardrail } from './guardrail-artifacts.mjs'
 import { completeVerification } from './verification-completion.mjs';
 import { observeProcess, processDiagnostic } from './verification-diagnostics.mjs'
 import { access, mkdir, mkdtemp, readFile, readdir, realpath, rm, symlink, writeFile } from 'node:fs/promises'
+import { pathToFileURL } from 'node:url'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { execFile, spawnSync } from 'node:child_process'
@@ -290,11 +291,13 @@ async function createAndSmokeTestTarball() {
   // Resolve from the extracted package before dependencies can conceal missing runtime assets.
   const guardrail = openGuardrail(extractedRoot)
   try {
-    const descriptor=process.platform==='linux'?'/proc/self/fd/':'/dev/fd/'
-    const invoke=args=>spawnSync(`${descriptor}3`,args,{cwd:extractRoot,env:{PATH:'',HOME:work},timeout:10_000,encoding:'utf8',stdio:['ignore','pipe','pipe',guardrail.binaryFd,guardrail.protocolFd]})
+    const { pinnedRuntimePath } = await import(pathToFileURL(join(extractedRoot, 'dist/dsh/inherited-descriptor.js')).href)
+    const engine = pinnedRuntimePath(guardrail.binaryFd, 3)
+    const protocol = pinnedRuntimePath(guardrail.protocolFd, 4)
+    const invoke=args=>spawnSync(engine,args,{cwd:extractRoot,env:{PATH:'',HOME:work},timeout:10_000,encoding:'utf8',stdio:['ignore','pipe','pipe',guardrail.binaryFd,guardrail.protocolFd]})
     const native = invoke(['--version'])
     if (native.status!==0 || native.stdout.trim() !== `kiokuko-guardrail ${guardrail.version}`) throw new Error(`Packed guardrail version mismatch: ${native.stderr}`)
-    const validation=invoke(['validate',`${descriptor}4`])
+    const validation=invoke(['validate',protocol])
     if(validation.status!==0)throw new Error(`Packed guardrail protocol rejected: ${validation.stderr}`)
   } finally {guardrail.close()}
   // Import the packed private readers before development dependencies can satisfy a leaked import.
