@@ -20,7 +20,7 @@ function fixture(env={}){
     export function buildInstalledLisp() {
       accessSync('built.json')
       writeFileSync('lisp-built.json', '{}')
-      return { reused: false }
+      return { reused: false, descriptor: { close: async () => {} } }
     }
   `)
   writeFileSync(path.join(directory,'package.json'),JSON.stringify({name:'prepare-fixture',version:'1.0.0',type:'module',private:true,scripts:{prepare:subject.scripts.prepare,build:'node build.mjs'}}))

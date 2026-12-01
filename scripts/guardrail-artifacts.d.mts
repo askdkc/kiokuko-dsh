@@ -9,8 +9,16 @@ export interface ResolvedGuardrail {
   version: string
   target: string
 }
+export interface OpenGuardrail extends ResolvedGuardrail {
+  binaryFd: number
+  protocolFd: number
+  close(): void
+}
 /** Verify bundled file identities and format synchronously; no execution or network fallback. */
 export function resolveGuardrail(root: string, options?: GuardrailResolveOptions): ResolvedGuardrail
+
+/** Verify and retain the exact engine and protocol inodes until the caller closes them. */
+export function openGuardrail(root: string, options?: GuardrailResolveOptions): OpenGuardrail
 
 /** Verify the frozen source and release provenance in a repository checkout. */
 export function verifyGuardrailSource(root: string): string

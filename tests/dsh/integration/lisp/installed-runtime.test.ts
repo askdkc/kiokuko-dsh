@@ -29,7 +29,7 @@ test('installed executable: relocation, no external SBCL, dynamic compilation an
     await cp(join(source, 'lisp'), library, { recursive: true, filter: path => !path.includes('/.native') })
     const built = await buildInstalledLisp(library, process.env.KIOKUKO_LISP_SBCL ?? 'sbcl')
     assert.equal(built.reused, false)
-    assert.equal((await buildInstalledLisp(library, '/no-external-sbcl')).reused, true)
+    const reused=await buildInstalledLisp(library, '/no-external-sbcl');assert.equal(reused.reused, true);await reused.descriptor.close()
     const moved = join(base, 'relocated-lisp')
     await rename(library, moved)
     // pnpm can import cached postinstall output as hard links from its store.
@@ -37,7 +37,8 @@ test('installed executable: relocation, no external SBCL, dynamic compilation an
     const linkedExecutable = join(base, 'store-executable')
     await link(join(installed, 'manifest.json'), join(base, 'store-manifest.json'))
     await link(join(installed, 'kiokuko-lisp'), linkedExecutable)
-    assert.equal((await installedLispRuntime(moved))?.key, built.key)
+    await built.descriptor.close()
+    const relocated=await installedLispRuntime(moved);assert.equal(relocated?.key, built.key);await relocated?.descriptor.close()
     const config = LispConfig.parse({ enabled: true, executionMode: 'protected', sbclPath: '/no-external-sbcl', startupTimeoutMs: 60000 })
     manager = new LispManager({ dataRoot: join(base, 'data'), library: moved, config, store: new LispStore(async fn => fn(db)) })
     await manager.start()
@@ -61,6 +62,7 @@ test('installed executable: relocation, no external SBCL, dynamic compilation an
     await manager.dispose(); manager = undefined
     const runtime = await installedLispRuntime(moved)
     assert.ok(runtime)
+    await runtime.descriptor.close()
     await appendFile(linkedExecutable, 'corrupt')
     await assert.rejects(installedLispRuntime(moved), { code: 'INSTALLED_RUNTIME_INVALID' })
     await appendFile(join(moved, 'tools.lisp'), '\n;; changed source\n')

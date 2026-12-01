@@ -1,10 +1,11 @@
 import { spawn } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { constants } from 'node:fs'
-import { open, lstat, readFile } from 'node:fs/promises'
+import { open, lstat, readFile, type FileHandle } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { z } from 'zod'
+import { inheritedDescriptorPath } from '../inherited-descriptor.js'
 
 export const MICRO_JUDGE_VERSION = 'kiokuko-fd-v1'
 export type Expression = number | boolean | { variable: number } | { op: 'eq'|'ne'|'lt'|'and'|'or'|'implies'|'diag'; args: Expression[] }
@@ -54,7 +55,7 @@ export async function runMicroJudge(problem: FiniteDomainProblem, inputId: strin
   if(signal.aborted)return unavailable('cancelled')
   if (!['linux-x64','linux-arm64','darwin-arm64'].includes(`${process.platform}-${process.arch}`)) return unavailable('unsupported_platform')
   const root=options.artifactRoot ?? fileURLToPath(new URL('../../../micro-judge/',import.meta.url))
-  let executable: string
+  let executableHandle: FileHandle|undefined
   try {
     const rootStat=await lstat(root);if(!rootStat.isDirectory() || rootStat.isSymbolicLink())return unavailable('artifact_mismatch')
     const manifestFile=join(root,'manifest.json'),ms=await lstat(manifestFile)
@@ -64,38 +65,46 @@ export async function runMicroJudge(problem: FiniteDomainProblem, inputId: strin
     if(entries.length!==1)return unavailable('unsupported_platform')
     const entry=entries[0]!,expected=`${process.platform}-${process.arch}/kiokuko-micro-judge${process.platform==='win32'?'.exe':''}`
     if(entry.file!==expected || entry.bytes>8000000)return unavailable('artifact_mismatch')
-    executable=join(root,entry.file)
+    const executable=join(root,entry.file)
     const parent=await lstat(dirname(executable));if(!parent.isDirectory()||parent.isSymbolicLink())return unavailable('artifact_mismatch')
     const handle=await open(executable,constants.O_RDONLY|constants.O_NOFOLLOW)
-    try {const stat=await handle.stat();if(!stat.isFile()||stat.size!==entry.bytes || process.platform!=='win32'&&(stat.mode&0o111)===0)return unavailable('artifact_mismatch');binaryHash=hash(await handle.readFile())}finally{await handle.close()}
-    if(binaryHash!==entry.sha256)return unavailable('artifact_mismatch')
+    let retained=false
+    try {
+      const stat=await handle.stat();if(!stat.isFile()||stat.size!==entry.bytes || (stat.mode&0o111)===0)return unavailable('artifact_mismatch')
+      const digest=createHash('sha256'),buffer=Buffer.allocUnsafe(64*1024);let offset=0
+      for(;;){const read=await handle.read(buffer,0,buffer.length,offset);if(!read.bytesRead)break;offset+=read.bytesRead;digest.update(buffer.subarray(0,read.bytesRead))}
+      if(offset!==stat.size)return unavailable('artifact_mismatch')
+      binaryHash=digest.digest('hex')
+      if(binaryHash!==entry.sha256)return unavailable('artifact_mismatch')
+      executableHandle=handle;retained=true
+    }finally{if(!retained)await handle.close()}
   }catch{return unavailable('artifact_unavailable')}
-  const deadline=options.timeoutMs ?? 1500
-  if(!Number.isSafeInteger(deadline)||deadline<1||deadline>5000)return unavailable('invalid_input')
-  const execution=await new Promise<{output?:string;reason?:Extract<MicroJudgeResult,{state:'unavailable'}>['reason']}>(resolve=>{
-    let output=Buffer.alloc(0),reason: Extract<MicroJudgeResult,{state:'unavailable'}>['reason']|undefined,done=false
-    const child=spawn(executable,[],{stdio:['pipe','pipe','ignore'],env:{},windowsHide:true})
-    const stop=(why:typeof reason)=>{reason??=why;child.kill('SIGKILL')}
-    const abort=()=>stop('cancelled'),timer=setTimeout(()=>stop('timeout'),deadline)
-    signal.addEventListener('abort',abort,{once:true});if(signal.aborted)abort()
-    const finish=(value:{output?:string;reason?:Extract<MicroJudgeResult,{state:'unavailable'}>['reason']})=>{if(done)return;done=true;clearTimeout(timer);signal.removeEventListener('abort',abort);resolve(value)}
-    child.on('error',()=>finish({reason:reason??'process_failed'}));child.stdin.on('error',()=>stop('process_failed'))
-    child.stdout.on('data',(chunk:Buffer)=>{if(output.length+chunk.length>16384){stop('output_limit');return}output=Buffer.concat([output,chunk])})
-    child.on('close',code=>finish(reason?{reason}:code!==0?{reason:'process_failed'}:{output:output.toString('utf8')}))
-    child.stdin.end(`${MICRO_JUDGE_VERSION}\t${inputId}\t${inputDigest}\t${payload}\n`)
-  })
-  if(signal.aborted)return unavailable('cancelled')
-  if(execution.reason)return unavailable(execution.reason)
   try {
-    // Detect replacement during the call too. Digest identities are integrity evidence, not signatures.
-    if(hash(await readFile(executable))!==binaryHash)return unavailable('artifact_mismatch')
-    const result=reply.parse(JSON.parse(execution.output!))
-    if(result.inputId!==inputId || result.inputDigest!==inputDigest || result.truth>result.solutions
-      || result.complete!==(result.status!=='resource_limit') || result.work>(problem.workBudget??200000)+1
-      || result.status==='entailed'&&(!result.solutions||result.truth!==result.solutions)
-      || result.status==='refuted'&&(!result.solutions||result.truth!==0)
-      || result.status==='inconsistent'&&(result.solutions!==0||result.truth!==0)
-      || result.status==='undetermined'&&(!result.truth||result.truth>=result.solutions))return unavailable('malformed_response')
-    return {state:'available',binaryHash:binaryHash!,outputDigest:hash(execution.output!),elapsedMs:Math.ceil(performance.now()-started),result}
-  }catch{return unavailable('malformed_response')}
+    const deadline=options.timeoutMs ?? 1500
+    if(!Number.isSafeInteger(deadline)||deadline<1||deadline>5000)return unavailable('invalid_input')
+    const execution=await new Promise<{output?:string;reason?:Extract<MicroJudgeResult,{state:'unavailable'}>['reason']}>(resolve=>{
+      let output=Buffer.alloc(0),reason: Extract<MicroJudgeResult,{state:'unavailable'}>['reason']|undefined,done=false
+      const child=spawn(inheritedDescriptorPath(3),[],{stdio:['pipe','pipe','ignore',executableHandle!.fd],env:{},windowsHide:true})
+      const stop=(why:typeof reason)=>{reason??=why;child.kill('SIGKILL')}
+      const abort=()=>stop('cancelled'),timer=setTimeout(()=>stop('timeout'),deadline)
+      signal.addEventListener('abort',abort,{once:true});if(signal.aborted)abort()
+      const finish=(value:{output?:string;reason?:Extract<MicroJudgeResult,{state:'unavailable'}>['reason']})=>{if(done)return;done=true;clearTimeout(timer);signal.removeEventListener('abort',abort);resolve(value)}
+      child.on('error',()=>finish({reason:reason??'process_failed'}));child.stdin.on('error',()=>stop('process_failed'))
+      child.stdout.on('data',(chunk:Buffer)=>{if(output.length+chunk.length>16384){stop('output_limit');return}output=Buffer.concat([output,chunk])})
+      child.on('close',code=>finish(reason?{reason}:code!==0?{reason:'process_failed'}:{output:output.toString('utf8')}))
+      child.stdin.end(`${MICRO_JUDGE_VERSION}\t${inputId}\t${inputDigest}\t${payload}\n`)
+    })
+    if(signal.aborted)return unavailable('cancelled')
+    if(execution.reason)return unavailable(execution.reason)
+    try {
+      const result=reply.parse(JSON.parse(execution.output!))
+      if(result.inputId!==inputId || result.inputDigest!==inputDigest || result.truth>result.solutions
+        || result.complete!==(result.status!=='resource_limit') || result.work>(problem.workBudget??200000)+1
+        || result.status==='entailed'&&(!result.solutions||result.truth!==result.solutions)
+        || result.status==='refuted'&&(!result.solutions||result.truth!==0)
+        || result.status==='inconsistent'&&(result.solutions!==0||result.truth!==0)
+        || result.status==='undetermined'&&(!result.truth||result.truth>=result.solutions))return unavailable('malformed_response')
+      return {state:'available',binaryHash:binaryHash!,outputDigest:hash(execution.output!),elapsedMs:Math.ceil(performance.now()-started),result}
+    }catch{return unavailable('malformed_response')}
+  } finally {await executableHandle.close()}
 }

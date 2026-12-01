@@ -61,14 +61,24 @@ export class LispWorker {
   runtimePid: number | null = null
   private runtimeIdentity: string | undefined
   repositoryRoot: string | null = null
+  private async releaseRuntimeDescriptor(): Promise<void> {
+    const descriptor=this.layout.runtimeDescriptor
+    if(!descriptor)return
+    delete this.layout.runtimeDescriptor
+    await descriptor.close()
+  }
   async start(): Promise<void> {
     if (this.#closed || this.#fatal) throw this.#fatal ?? new LispError('CANCELLED', 'Lisp の起動を取り消しました。')
-    const launch = await sandboxLaunch(this.layout, this.layout.runtimeExecutable ?? this.config.sbclPath,
-      this.layout.runtimeExecutable ? [] : ['--noinform', '--disable-debugger', '--no-sysinit', '--no-userinit', '--script', join(this.layout.library, 'bootstrap.lisp')], this.generation, true)
+    let launch:Awaited<ReturnType<typeof sandboxLaunch>>
+    try {
+      launch = await sandboxLaunch(this.layout, this.layout.runtimeExecutable ?? this.config.sbclPath,
+        this.layout.runtimeExecutable ? [] : ['--noinform', '--disable-debugger', '--no-sysinit', '--no-userinit', '--script', join(this.layout.library, 'bootstrap.lisp')], this.generation, true, '.', this.layout.runtimeDescriptor?.fd)
+    } catch(error){await this.releaseRuntimeDescriptor();throw error}
     launch.env.KIOKU_EXECUTION_MODE = this.config.executionMode
     // stop() can run while executable/sandbox preparation is awaiting I/O.
-    if (this.#closed || this.#fatal) throw this.#fatal ?? new LispError('CANCELLED', 'Lisp の起動を取り消しました。')
-    this.repositoryRoot = this.layout.workspace ? detectRepositoryRoot({cwd:this.layout.workspace,allowDirectory:true}).root : null
+    if (this.#closed || this.#fatal) {await this.releaseRuntimeDescriptor();throw this.#fatal ?? new LispError('CANCELLED', 'Lisp の起動を取り消しました。')}
+    try {this.repositoryRoot = this.layout.workspace ? detectRepositoryRoot({cwd:this.layout.workspace,allowDirectory:true}).root : null}
+    catch(error){await this.releaseRuntimeDescriptor();throw error}
     let lispReady = false
     let resolveStartup!: () => void
     const ready = new Promise<void>((resolve, reject) => {
@@ -79,9 +89,16 @@ export class LispWorker {
         if (this.runtimePid !== null) resolve()
       }
     })
-    const child = this.#child = spawn(process.execPath, [join(this.layout.library, 'supervisor.mjs'), JSON.stringify({
-      ...launch, env: undefined, protocol: true, runtimeReport: true,
-    })], { cwd: launch.cwd, env: launch.env, stdio: ['pipe', 'pipe', 'pipe', 'pipe', 'pipe'] })
+    const inherited=launch.inherited??[],stdio:(number|'pipe'|'ignore')[]=['pipe','pipe','pipe','pipe','pipe']
+    for(const descriptor of inherited){while(stdio.length<=descriptor.childFd)stdio.push('ignore');stdio[descriptor.childFd]=descriptor.parentFd}
+    let child:ChildProcess|undefined
+    try {
+      child = spawn(process.execPath, [join(this.layout.library, 'supervisor.mjs'), JSON.stringify({
+        ...launch, env: undefined, inherited:undefined, inheritedFds:inherited.map(descriptor=>descriptor.childFd), protocol: true, runtimeReport: true,
+      })], { cwd: launch.cwd, env: launch.env, stdio })
+      this.#child = child
+    } finally {await this.releaseRuntimeDescriptor()}
+    if(!child)throw new Error('Lisp supervisor did not start')
     let control = ''
     const identityFailure = () => this.break(new LispError('RUNTIME_IDENTITY_FAILED', 'Lisp のプロセスを確認できません。'))
     ;(child.stdio[4] as Duplex).on('data', (chunk: Buffer) => {

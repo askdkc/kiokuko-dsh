@@ -38,6 +38,7 @@ test('protected launch pins relocated host Node without trusting adjacent execut
     const module = new URL('../../../../src/dsh/lisp/sandbox.ts', import.meta.url).href
     const source = `
       import assert from 'node:assert/strict';
+      import {open} from 'node:fs/promises';
       import {dirname} from 'node:path';
       import {prepareLayout,sandboxLaunch} from ${JSON.stringify(module)};
       const layout=await prepareLayout(${JSON.stringify(join(base, 'layout'))},${JSON.stringify(base)});
@@ -50,6 +51,12 @@ test('protected launch pins relocated host Node without trusting adjacent execut
       await assert.rejects(sandboxLaunch(layout,${JSON.stringify(fakeNode)},[],'fixture'),e=>e.code==='EXECUTABLE_SCOPE');
       layout.protected=false;
       assert.equal((await sandboxLaunch(layout,'node',[],'fixture')).args.at(-1),process.execPath);
+      const descriptor=await open(process.execPath,'r');
+      try {
+        const pinned=await sandboxLaunch(layout,process.execPath,[],'fixture',true,'.',descriptor.fd);
+        assert.deepEqual(pinned.inherited,[{parentFd:descriptor.fd,childFd:7}]);
+        assert.equal(pinned.args.at(-1),process.platform==='linux'?'/proc/self/fd/7':'/dev/fd/7');
+      } finally {await descriptor.close()}
       console.log('relocated-host-only');
     `
     const result = await promisify(execFile)(node, ['--import', 'tsx', '--input-type=module', '-e', source], {

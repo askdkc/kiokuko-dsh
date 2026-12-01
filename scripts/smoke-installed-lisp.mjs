@@ -14,7 +14,7 @@ const base = await mkdtemp(join(tmpdir(), 'packed-lisp-image-'))
 let worker
 try {
   const layout = await prepareLayout(base, library)
-  layout.compiled = runtime.path; layout.runtimeExecutable = runtime.executable
+  layout.compiled = runtime.path; layout.runtimeExecutable = runtime.executable; layout.runtimeDescriptor = runtime.descriptor
   worker = new LispWorker(layout, LispConfig.parse({ sbclPath: '/external-sbcl-must-not-be-used', startupTimeoutMs: 60000 }))
   await worker.start()
   const result = await worker.request('eval', { code: '(funcall (compile nil (lambda (x) (+ x 1))) 41)' }, 10000)

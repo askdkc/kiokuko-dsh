@@ -4,6 +4,8 @@ import { spawn, execFileSync } from 'node:child_process'
 import { openSync, closeSync, writeSync, readFileSync } from 'node:fs'
 import { processIdentity, sameProcess } from './process-identity.mjs'
 const launch = JSON.parse(process.argv[2])
+const inheritedFds = launch.inheritedFds ?? []
+if (!Array.isArray(inheritedFds) || inheritedFds.some((fd, index) => !Number.isSafeInteger(fd) || fd < 5 || fd > 32 || inheritedFds.indexOf(fd) !== index)) throw Error('Invalid inherited descriptors')
 let child, closing = false, terminationSent = false
 let namespace, terminal, finishTimer, ownershipError = false
 // Keep unconfirmed ownership visible to the host watchdog after stdin EOF
@@ -87,8 +89,10 @@ if (launch.namespaceInfo) {
     stdio.push('pipe')
   }
 }
+for (const fd of inheritedFds) { while (stdio.length <= fd) stdio.push('ignore'); stdio[fd] = fd }
 child = spawn(launch.command, launch.args, { cwd: launch.cwd, env: launch.env, stdio, detached: !!launch.group })
 if (filter !== undefined) closeSync(filter)
+for (const fd of inheritedFds) closeSync(fd)
 if (launch.namespaceInfo) {
   const startGate = child.stdio[launch.namespaceStartFd]
   // The namespace can fail during setup and close the gate before exec.
