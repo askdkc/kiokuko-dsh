@@ -246,7 +246,7 @@ test('guardrail shipping contract verifies bundled bytes and fails closed before
     const pack = readFileSync(join(root, 'scripts/pack-check.mjs'), 'utf8')
     const stage = readFileSync(join(root, 'scripts/stage-modules.mjs'), 'utf8')
     assert.match(pack, /guardrail\/node-runner\.mjs/)
-    assert.match(pack, /resolveGuardrail/)
+    assert.match(pack, /openGuardrail\(extractedRoot\)/)
     assert.match(stage, /guardrail\/manifest\.json/)
     assert.match(stage, /guardrail\/.*walk|walk\(join\(root, 'guardrail'\)\)/)
     assert.match(stage, /manifest\.guardrail/)
