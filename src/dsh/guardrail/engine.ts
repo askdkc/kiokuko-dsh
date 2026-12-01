@@ -41,14 +41,14 @@ function openProtocolRuntime() {
 export function protocolRuntime() {
   const runtime=openProtocolRuntime()
   try {
-    const {scripts:_scripts,descriptors:_descriptors,close:_close,binaryFd:_binaryFd,protocolFd:_protocolFd,...identity}=runtime
+    const {writeProtocolSnapshot:_writeProtocolSnapshot,scripts:_scripts,descriptors:_descriptors,close:_close,binaryFd:_binaryFd,protocolFd:_protocolFd,...identity}=runtime
     return identity
   } finally {runtime.close()}
 }
 function runEngine(runtime:ReturnType<typeof openProtocolRuntime>,args:string[],options:{cwd:string;env:NodeJS.ProcessEnv;timeout:number;maxBuffer:number;signal?:AbortSignal}) {
   return new Promise<{stdout:string}>((resolve,reject)=>{
     let stdout=Buffer.alloc(0),stderr=Buffer.alloc(0),failure:Error|undefined,settled=false
-    const child=spawn(pinnedRuntimePath(runtime.descriptors.engine,3),args,{cwd:options.cwd,env:options.env,windowsHide:true,...(options.signal?{signal:options.signal}:{}),stdio:['ignore','pipe','pipe',runtime.descriptors.engine,runtime.descriptors.protocol]})
+    const child=spawn(pinnedRuntimePath(runtime.descriptors.engine,3),args,{cwd:options.cwd,env:options.env,windowsHide:true,...(options.signal?{signal:options.signal}:{}),stdio:['ignore','pipe','pipe',runtime.descriptors.engine]})
     const stop=(error:Error)=>{failure??=error;child.kill('SIGKILL')}
     const timer=setTimeout(()=>stop(Error('Protocol engine timed out')),options.timeout)
     const collect=(target:'stdout'|'stderr',chunk:Buffer)=>{
@@ -99,7 +99,8 @@ export async function checkProtocol(state: ProtocolState, receipt: ProtocolRecei
     try {
       const evidence=path.join(directory,'evidence.lisp');await writeFile(evidence,captured,{mode:0o600})
       const options={cwd:directory,env:{LANG:'C.UTF-8'},timeout:10_000,maxBuffer:16_384,...(signal?{signal}:{})}
-      const protocol=pinnedRuntimePath(runtime.descriptors.protocol,4)
+      const protocol=path.join(directory,'coding-routine.lisp')
+      runtime.writeProtocolSnapshot(protocol)
       const validation=flat((await runEngine(runtime,['validate',protocol],options)).stdout,'protocol')
       let output:string,exit=0
       try{output=(await runEngine(runtime,['check',protocol,phase,evidence],options)).stdout}

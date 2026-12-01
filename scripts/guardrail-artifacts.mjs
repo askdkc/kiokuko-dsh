@@ -1,4 +1,4 @@
-import { constants, closeSync, fstatSync, lstatSync, openSync, readFileSync, readSync, readdirSync, existsSync, realpathSync } from 'node:fs'
+import { writeFileSync, constants, closeSync, fstatSync, lstatSync, openSync, readFileSync, readSync, readdirSync, existsSync, realpathSync } from 'node:fs'
 import { createHash } from 'node:crypto'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -137,15 +137,20 @@ export function openGuardrail(root, options = {}) {
       const bytes = Buffer.alloc(stat.size);let offset=0
       while(offset<bytes.length){const count=readSync(fd,bytes,offset,bytes.length-offset,offset);if(!count)break;offset+=count}
       if (offset !== stat.size || digest(bytes) !== expected) fail(`retained artifact identity mismatch: ${label}`)
-      return fd
+      return { fd, bytes }
     } catch (error) { closeSync(fd); throw error }
   }
   let binaryFd, protocolFd
   try {
-    binaryFd = retained(resolved.binary, resolved.engineDigest, 16 * 1024 * 1024, true, 'engine')
-    protocolFd = retained(resolved.protocol, resolved.protocolFileDigest, 256 * 1024, false, 'protocol')
+    binaryFd = retained(resolved.binary, resolved.engineDigest, 16 * 1024 * 1024, true, 'engine').fd
+    const protocol = retained(resolved.protocol, resolved.protocolFileDigest, 256 * 1024, false, 'protocol')
+    protocolFd = protocol.fd
     let closed = false
-    return { ...resolved, binaryFd, protocolFd, close() {
+    return { ...resolved, binaryFd, protocolFd,
+      writeProtocolSnapshot(destination) {
+        writeFileSync(destination, protocol.bytes, { flag: 'wx', mode: 0o400 })
+      },
+      close() {
       if (closed) return
       closed = true; closeSync(binaryFd); closeSync(protocolFd)
     } }

@@ -12,6 +12,7 @@ export interface ResolvedGuardrail {
 export interface OpenGuardrail extends ResolvedGuardrail {
   binaryFd: number
   protocolFd: number
+  writeProtocolSnapshot(destination: string): void
   close(): void
 }
 /** Verify bundled file identities and format synchronously; no execution or network fallback. */

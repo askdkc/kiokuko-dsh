@@ -211,7 +211,9 @@ test('guardrail shipping contract verifies bundled bytes and fails closed before
       try {
         renameSync(opened.binary,`${opened.binary}.verified`);writeFileSync(opened.binary,'replacement',{mode:0o755})
         renameSync(opened.protocol,`${opened.protocol}.verified`);writeFileSync(opened.protocol,'replacement')
-        const validated=spawnSync('/proc/self/fd/3',['validate','/proc/self/fd/4'],{encoding:'utf8',env:{PATH:'',HOME:directory},timeout:5_000,stdio:['ignore','pipe','pipe',opened.binaryFd,opened.protocolFd]})
+        const snapshot=join(directory,'verified-protocol.lisp')
+        opened.writeProtocolSnapshot(snapshot)
+        const validated=spawnSync('/proc/self/fd/3',['validate',snapshot],{encoding:'utf8',env:{PATH:'',HOME:directory},timeout:5_000,stdio:['ignore','pipe','pipe',opened.binaryFd]})
         assert.equal(validated.status,0,validated.stderr)
       } finally {opened.close()}
     })
