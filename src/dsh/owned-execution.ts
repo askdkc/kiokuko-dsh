@@ -284,7 +284,7 @@ export class OwnedExecutionService {
         if (!value) throw new Error('No current execution result owner')
         return Object.freeze({...value})
       }) : this.current(execution)
-    executionRequestAction(identity.requestIntent, identity.requestIntentContext, name)
+    executionRequestAction(identity.requestIntent, identity.requestIntentContext, name, raw)
     ownedCalls.add(execution)
     if (name === 'kioku_read' || name === 'kioku_result') {
       await this.host.runtime.withDatabase(db => {

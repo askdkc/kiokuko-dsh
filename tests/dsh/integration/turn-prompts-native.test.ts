@@ -9,7 +9,7 @@ import { TypedDecisionsConfig } from '../../../src/dsh/decisions/config.js'
 import { OpenAIDecisionProvider } from '../../../src/dsh/decisions/openai.js'
 
 isolateSkillHome()
-test('ordinary native chat asks mode once and leaves vague requests with the main model', { timeout: 20000 }, async () => {
+test('ordinary native chat leaves vague requests with the main model without a coding choice', { timeout: 20000 }, async () => {
   const asked: string[] = []
   const f = await nativeSkillFixture({
     packages: process.env.KIOKUKO_DSH_PACKAGE_ROOT ?? join(process.cwd(), 'tests/fixtures/dsh-runtime/node_modules'),
@@ -40,7 +40,7 @@ test('ordinary native chat asks mode once and leaves vague requests with the mai
     })
     await f.turn('Fix it')
     await waitForReflection(2)
-    assert.equal(f.startupQuestions.length, 1)
+    assert.equal(f.startupQuestions.length, 0)
     assert.deepEqual(asked, [])
   } finally { await f.close() }
 })

@@ -1,3 +1,4 @@
+import { browseToolEffect } from './coding-workflow/intent.js'
 import { programBinding, type DeclaredStep } from './tool-registry.js'
 import { preparationCarrierResult } from './preparation-carrier-result.js'
 import { measureIntakePhase, withIntakeTiming, type IntakePhase } from './intake-timing.js'
@@ -92,7 +93,7 @@ export const TASK_PREPARE_TOOL = 'prepare_requested_work'
 const NATIVE_DELEGATION_GUIDANCE =
   'Native delegation requires a prepared parent task: before subagent or subagent_fork, call prepare_requested_work with requestIntent interpreted from the original user request and evidenceRefs from the current host context. Reuse an already prepared current parent task. This binds child ownership and Stop; it is not a memory review or a requirement for ordinary direct editing. Do not infer the request action from the delegation tool name, invent a Goal, or ask the child to prepare the parent task. If preparation is unavailable, continue authorized work directly without delegation; never bypass a denial or unresolved clarification.'
 export const ON_DEMAND_GUIDANCE = NATIVE_DELEGATION_GUIDANCE + ' ' +
-  'The original user request may be answered now without selecting a task category. Ordinary native Bash needs no memory, Goal or prepare_requested_work round trip. Unowned native write/edit and PTC calls also need no task record; native permissions and human Stop remain authoritative. For ordinary work with Lisp selected, call the registered Lisp tools directly; do not call prepare_requested_work, create_goal or memory-review tools merely to start or finish the task. The host compacts terminal turns into tagged memory in the background. Registered root Lisp tools delegate to the Lisp runtime without an optional preparation round trip; foreground processes use native Bash permissions, sandbox, approval and Stop. Owned effects require current task authority. Explicitly enrolled protected work also follows its execution protocol. Preserve the original utterance, every requested action, negation, quotation, target uncertainty, and current-session references; never replace it with a model rewrite. Use only the supplied active Goal and proposal references from this exact native session, never another chat. Classify relation as new, same_scope_continuation, scope_change, or unknown, and action as answer, research, verify, change, operate, or unknown; do not infer either from a fixed phrase or tool name. “Check how it behaves” is verification/research even when the next tool is Bash. This interpretation grants no native permission. When the decision provider is unavailable, abstains, or returns unknown, interpret the same context in the main model; ask the user only if the action or referenced target remains unclear, and preserve active work while waiting. Native read, glob, grep, web_search and web_fetch demands can gather evidence without preparation. Do not call prepare_requested_work merely to read a plan or inspect files. prepare_requested_work accepts either the legacy taskType alone or a requestIntent with exact evidenceRefs from the supplied context. taskOperation is optional and describes a transition of an existing activeTask, not starting the requested work itself. Omit taskOperation when activeTask is null or the request does not ask for a state transition; it never accepts a rewritten task or target and never changes native permissions. Installed Skill reads need no preparation and do not activate execution. Do not prepare work merely to load a skill. Plan, cancellation, memory-owner and execution ownership still apply. Optional coding records are not execution conditions. If only run_code is exposed, use the exact preparation-only carrier returned by this tool contract; the host intercepts it without evaluating code.'
+  'The original user request may be answered now without selecting a task category. Ordinary native Bash needs no memory, Goal or prepare_requested_work round trip. Unowned native write/edit and PTC calls also need no task record; native permissions and human Stop remain authoritative. For ordinary work with Lisp selected, call the registered Lisp tools directly; do not call prepare_requested_work, create_goal or memory-review tools merely to start or finish the task. The host compacts terminal turns into tagged memory in the background. Registered root Lisp tools delegate to the Lisp runtime without an optional preparation round trip; foreground processes use native Bash permissions, sandbox, approval and Stop. Owned effects require current task authority. Explicitly enrolled protected work also follows its execution protocol. Preserve the original utterance, every requested action, negation, quotation, target uncertainty, and current-session references; never replace it with a model rewrite. Use only the supplied active Goal and proposal references from this exact native session, never another chat. Classify relation as new, same_scope_continuation, scope_change, or unknown, and action as answer, research, verify, change, operate, or unknown; do not infer either from a fixed phrase or tool name. “Check how it behaves” is verification/research even when the next tool is Bash. This interpretation grants no native permission. When the decision provider is unavailable, abstains, or returns unknown, interpret the same context in the main model; ask the user only if the action or referenced target remains unclear, and preserve active work while waiting. Native read, glob, grep, web_search and web_fetch demands can gather evidence without preparation. When browse is available and the user asks to inspect or summarize a URL, open it with browse first and read the rendered page body under native permissions. This needs no task preparation. Do not call prepare_requested_work merely to read a plan or inspect files. prepare_requested_work accepts either the legacy taskType alone or a requestIntent with exact evidenceRefs from the supplied context. taskOperation is optional and describes a transition of an existing activeTask, not starting the requested work itself. Omit taskOperation when activeTask is null or the request does not ask for a state transition; it never accepts a rewritten task or target and never changes native permissions. Installed Skill reads need no preparation and do not activate execution. Do not prepare work merely to load a skill. Plan, cancellation, memory-owner and execution ownership still apply. Optional coding records are not execution conditions. If only run_code is exposed, use the exact preparation-only carrier returned by this tool contract; the host intercepts it without evaluating code.'
 const ACTION_TYPES: readonly TaskType[] = TASK_TYPES.filter(
   (type) => type !== 'chat',
 )
@@ -368,7 +369,7 @@ const UNOWNED_NATIVE_TOOLS = new Set([
   'update_goal',
 ])
 function nativeEvidenceRead(execution: Execution): boolean {
-  return NATIVE_EVIDENCE_READS.has(execution.name) ||
+  return NATIVE_EVIDENCE_READS.has(execution.name) || browseToolEffect(execution.name, execution.arguments) === 'read' ||
     (execution.name === 'working_directory' && !!execution.arguments &&
       typeof execution.arguments === 'object' && !Array.isArray(execution.arguments) &&
       Object.keys(execution.arguments).length === 0)
@@ -384,7 +385,8 @@ function nativeMaintenance(execution: Execution): boolean {
   return execution.name === 'lsp' || execution.name === 'lsp_extra'
 }
 function unownedNativeTool(execution: Execution): boolean {
-  return UNOWNED_NATIVE_TOOLS.has(execution.name) || nativeEvidenceRead(execution)
+  return UNOWNED_NATIVE_TOOLS.has(execution.name) || nativeEvidenceRead(execution) ||
+    browseToolEffect(execution.name, execution.arguments) === 'process'
 }
 function denied(reason: string): { kind: 'deny'; reason: string } {
   return { kind: 'deny', reason }
@@ -755,9 +757,7 @@ export class OnDemandIntake {
     })
   }
 
-  /** The execution choice is offered only for work: whole-message greetings are
-   * deterministic, and the decision provider may confidently measure remaining
-   * messages as conversation. Uncertainty or absence never suppresses it. */
+  /** The host offers the decision/Lisp choice for coding requests. */
   private async startupSuppressed(input: DemandInput, task: string): Promise<boolean> {
     if (isTrivialConversation(task)) return true
     return (await this.host.startupGate?.(input, task)) === true
@@ -808,10 +808,6 @@ export class OnDemandIntake {
     input.signal.throwIfAborted()
     const task = requestTask(input.messages)
     if (!task) return
-    // A whole-message greeting is conversation, not an implementation request;
-    // never open the decision/Lisp startup question for it. The decision
-    // provider may suppress remaining messages only by confidently measuring
-    // them as conversation; uncertainty keeps the dialog.
     if (await this.startupSuppressed(input, task)) return
     // These are genuine queued-message references, used only for the advisory
     // Lisp choice. capture() later obtains the current source-bound context.
@@ -1027,7 +1023,7 @@ export class OnDemandIntake {
           })
         this.assertCurrent(state)
         // A whole-message greeting is conversation, not an implementation
-        // request; the execution choice stays reserved for work requests.
+        // request; the execution choice stays reserved for coding requests.
         if (!(await this.startupSuppressed(state.input, state.task)))
           await this.measure(state.input, 'preparation', async () => this.host.prepareNativeCoding?.(state.input, state.task, context, this.nativeContinuation(state.input)))
         this.assertCurrent(state)

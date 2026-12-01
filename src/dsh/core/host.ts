@@ -88,7 +88,7 @@ import type { LispAssemblyService } from '../lisp/request-surface.js'
 import { SemanticCompactionConfig } from '../semantic-compaction/contracts.js'
 import { MemoryReuseConfig } from '../../memory/reuse.js'
 import { MemoryRetrievalConfig } from '../../memory/retrieval-contracts.js'
-import { classifyTaskForIntake, createStartupConversationGate } from '../decisions/workflows.js'
+import { classifyTaskForIntake, createStartupCodingGate } from '../decisions/workflows.js'
 import { TypedDecisionsConfig } from '../decisions/config.js'
 import {
   createDecisionService,
@@ -579,12 +579,12 @@ export async function mountCore(
   const taskStartup = new TaskStartup({ decisions, ...(questions ? { questions } : {}), root: () => root,
     defaults: () => readStartupDefaults(ctx, config.startupDefaults),
     lisp: () => get(LISP_CODING_SERVICE) as LispCodingService | undefined })
-  const startupConversationGate = createStartupConversationGate(decisions)
+  const startupCodingGate = createStartupCodingGate(decisions)
   let childTaskAuthority: NativeTaskAuthority | undefined
   const demand = new OnDemandIntake(
     {
       startupGate: (input, task) =>
-        startupConversationGate(
+        startupCodingGate(
           dshTurnRequestId({ dshSessionId: input.agent.session!.id, turn: input.turn }),
           task,
           input.signal,

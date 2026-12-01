@@ -33,7 +33,7 @@ import {
 } from "./task-state-host.js";
 import { mountOwnedExecution } from "./owned-execution.js";
 import { mountPlanTransition } from "./plan-transition.js";
-import { classifyTaskForIntake, createStartupConversationGate } from "./decisions/workflows.js";
+import { classifyTaskForIntake, createStartupCodingGate } from "./decisions/workflows.js";
 import {
   classifyRequestIntent,
   requestIntentMessageRefs,
@@ -819,13 +819,13 @@ export function createDshHostAdapter(
     root: agent => answerCwd(agent as any),
     defaults: () => readStartupDefaults(ctx, StartupDefaultsConfig.parse(options.startupDefaults ?? {})),
     lisp: () => native.get(LISP_CODING_SERVICE, false) as LispCodingService | undefined });
-  const startupConversationGate = createStartupConversationGate(decisions);
+  const startupCodingGate = createStartupCodingGate(decisions);
   const demand =
     hasDemandTools && agents && sessions
       ? new OnDemandIntake(
           {
             startupGate: (input, task) =>
-              startupConversationGate(
+              startupCodingGate(
                 dshTurnRequestId({ dshSessionId: input.agent.session!.id, turn: input.turn }),
                 task,
                 input.signal,
