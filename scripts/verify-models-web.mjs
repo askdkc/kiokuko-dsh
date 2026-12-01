@@ -1,7 +1,7 @@
 import { webTarballInstallArgs } from './web-test-install.mjs'
 import { newSessionForTest } from './browser-session.mjs'
 import { selectedDshRuntime } from './dsh-fixture-identity.mjs'
-import { declineOptionalMemoryOffers, declinePendingMemoryOffer, openSettings, answerTaskStartupForTest } from './lib/web-test-navigation.mjs';
+import { declineOptionalMemoryOffers, declinePendingMemoryOffer, openSettings } from './lib/web-test-navigation.mjs';
 import { webTestPort } from './test-web-port.mjs';
 import { completeVerification } from './verification-completion.mjs';
 // Packed package, native Web profile with no configured keys, real local API and tool loop.
@@ -407,7 +407,6 @@ try {
   await declinePendingMemoryOffer(page);
   await editor.fill("Say hello and call models_test_tool");
   await editor.press("Enter");
-  await answerTaskStartupForTest(page);
   await poll(()=>bodies.length===1);
   await openSettings(page);
   await page.getByRole('button',{name:'Kiokuko Models',exact:true}).click();

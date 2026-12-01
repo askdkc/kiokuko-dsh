@@ -118,7 +118,7 @@ await agent.whenIdle();if(result===undefined||responses.length)throw Error('Inco
     await newSessionForTest(page, conversation, poll)
   }
   const records=async()=>(await readFile(receipts,'utf8').catch(()=>'' )).trim().split('\n').filter(Boolean).map(JSON.parse)
-  const command=async(mode)=>{const editor=conversation.locator('[data-composer-input="true"][contenteditable="true"][data-phase="plain"]:visible').first();const send=page.getByRole('button',{name:'Send message',exact:true});await poll(async()=>{await editor.fill('/coding-fixture '+mode);return send.isEnabled()});await send.click();if(mode==='seed'||mode==='draft')await answerTaskStartupForTest(page)}
+  const command=async(mode)=>{const editor=conversation.locator('[data-composer-input="true"][contenteditable="true"][data-phase="plain"]:visible').first();const send=page.getByRole('button',{name:'Send message',exact:true});await poll(async()=>{await editor.fill('/coding-fixture '+mode);return send.isEnabled()});await send.click();if(mode==='complete'||mode==='draft')await answerTaskStartupForTest(page)}
   const executionMode=page.getByText('この作業をどう実行しますか？',{exact:true})
   await newSession();await command('seed');await poll(async()=>(await records()).find(r=>r.mode==='seed'))
   await page.setViewportSize({width:390,height:844});await command('complete')

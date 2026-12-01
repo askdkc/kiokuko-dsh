@@ -9,7 +9,7 @@ import { digest, sourceDigest, partitionPlans, partitionPlan, verificationPlan }
 
 export const ciPlatforms = Object.freeze({
   'linux-x64': { runner: 'ubuntu-24.04', platform: 'linux', architecture: 'x64' },
-  'darwin-arm64': { runner: 'macos-15', platform: 'darwin', architecture: 'arm64' },
+  'darwin-arm64': { runner: 'macos-latest', platform: 'darwin', architecture: 'arm64' },
 });
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 const ordinaryRoots = /^(?:src\/(?:akinator|context|deep-thinker|diff-review|embedding|ledger|memory|model-tools)\/|src\/dsh\/(?:answer-review|coding-workflow|decisions|model-auto|models|observation-pack|orchestration|semantic-compaction|typesafe)\/)/;
@@ -92,7 +92,6 @@ export function createCiPlan(contract, request, identity) {
     for (const key of Object.keys(ciPlatforms)) {
       for (const plan of partitionPlans(contract, 'lisp', ciPlatforms[key].platform)) {
         add(`lisp-${key}-${plan.partition}`, key, [select('lisp', plan.partition)]);
-        if(key === 'darwin-arm64') lanes.at(-1).runner = 'macos-latest';
       }
       add(`semantic-${key}`, key, [select('semantic')]);
     }

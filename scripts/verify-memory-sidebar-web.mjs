@@ -8,7 +8,7 @@ import { promisify } from 'node:util'
 import { transform } from 'esbuild'
 import { chromium } from 'playwright'
 import { selectedDshRuntime } from './dsh-fixture-identity.mjs'
-import { answerTaskStartupForTest, installFixtureQuestionAnswers } from './lib/web-test-navigation.mjs'
+import { installFixtureQuestionAnswers } from './lib/web-test-navigation.mjs'
 import { webTestPort } from './test-web-port.mjs'
 import { completeVerification } from './verification-completion.mjs'
 
@@ -160,7 +160,6 @@ export async function apply(ctx){
     await page.getByRole('button', { name: 'Send message', exact: true }).click()
   }
   await send('What is orbitlamp?')
-  await answerTaskStartupForTest(page)
   await page.getByText('Fixture answer.', { exact: true }).first().waitFor()
   const toggle = page.getByRole('button', { name: 'Open right sidebar', exact: true })
   if (await toggle.isVisible()) await toggle.click()

@@ -2,7 +2,7 @@ import { webTarballInstallArgs } from './web-test-install.mjs'
 import { newSessionForTest } from './browser-session.mjs'
 import { selectedDshRuntime } from './dsh-fixture-identity.mjs'
 import { intentDecisionWebFixture } from './lib/intent-decision-web-fixture.mjs'
-import { answerFixtureQuestions, installFixtureQuestionAnswers, answerTaskStartupForTest } from './lib/web-test-navigation.mjs';
+import { answerFixtureQuestions, installFixtureQuestionAnswers } from './lib/web-test-navigation.mjs';
 import { webTestPort } from './test-web-port.mjs';
 import { completeVerification } from './verification-completion.mjs';
 // Packed Kiokuko, real native Plan tools and Web approval UI; disposable profile and scripted local model.
@@ -117,7 +117,6 @@ ctx.commands.register({name:'lisp-approval-fixture',description:'Approval accept
     // The enabled button reflects the current draft and submits through DSH's
     // native input state machine without racing installation of the Enter keymap.
     await page.getByRole('button', { name: 'Send message', exact: true }).click()
-    if (text.endsWith(' seed')) await answerTaskStartupForTest(page, 'decision ON / Lisp OFF')
   }
   const records = async () => (await readFile(receipts, 'utf8').catch(() => '')).trim().split('\n').filter(Boolean).map(JSON.parse)
   const waitApproval = () => poll(async()=>{const failure=(await records()).find(row=>row.fixtureError);if(failure)throw new Error(failure.fixtureError);return await page.getByText('Auto-approve all Lisp actions for this profile and continue',{exact:false}).first().isVisible()},30000)

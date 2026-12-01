@@ -75,6 +75,8 @@ function unquotedRequestLines(task: string): string[] {
   return lines
 }
 
+const softwareTarget = /\b(?:code|source|software|parser|bug|tests?|function|script|cli|api|app|component|feature|endpoint)\b|\.(?:[cm]?[jt]sx?|py|rs|go|lisp|java|cpp)\b|コード|ソース|バグ|不具合|テスト|関数|スクリプト|アプリ|機能/iu
+
 /** Conservative human intent evidence, independent of advisory task labels. */
 export function codingIntent(task: string): boolean {
   const lines = unquotedRequestLines(task)
@@ -91,18 +93,18 @@ export function codingIntent(task: string): boolean {
   if (/^(?:explain|describe|what|why|how|should\s+(?:we|i)|is\s+it|(?:can|could)\s+(?:this|it))\b/iu.test(request)
     || /(?:修正すべき|実装すべき|(?:説明|解説)(?:して|しろ)|(?:計画|プラン)(?:だけ|のみ)|(?:計画|プラン)を(?:作|立))/u.test(request)) return false
   return lines.some(line => /^(?:(?:please|can you|could you|would you|help me|i want you to)\s+)?(?:implement|fix|repair|add|create|build|refactor|update|modify|change|write)\b/iu.test(line)
-    || /(?:実装して|実装しろ|修正して|直して|追加して|変更して|作って|作成して|更新して|リファクタリングして)/u.test(line))
+    || /(?:実装して|実装しろ|修正して|直して|追加して|変更して|作って|作成して|更新して|リファクタリングして)/u.test(line)
+    || (softwareTarget.test(line) && /を(?:まとめて)?入れて/u.test(line)))
 }
 
 /** A positive fallback for the startup card when the configured decision provider abstains. */
 export function explicitCodingRequest(task: string): boolean {
-  const software = /\b(?:code|source|software|parser|bug|tests?|function|script|cli|api|app|component|feature|endpoint)\b|\.(?:[cm]?[jt]sx?|py|rs|go|lisp|java|cpp)\b|コード|ソース|バグ|不具合|テスト|関数|スクリプト|アプリ|機能/iu
   const implementation = /\b(?:implement|refactor)\b|実装|リファクタリング/iu
   return unquotedRequestLines(task).some(line => {
     const prose = line.replace(/https?:\/\/[^\s。、]+/gu, ' ').replace(/「[^」]*」|“[^”]*”|"[^"]*"/gu, ' ')
     return prose.split(/[!！。,]|\.\s+/u).some(clause => {
       const text = clause.trim()
-      if (!software.test(text) && !implementation.test(text)) return false
+      if (!softwareTarget.test(text) && !implementation.test(text)) return false
       return codingIntent(text) ||
         /^(?:please\s+)?improve (?:this|the|our) (?:source|code|implementation)\b/iu.test(text) ||
         /(?:コード|スクリプト)を書いて(?:ください)?$/u.test(text)

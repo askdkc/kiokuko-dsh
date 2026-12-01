@@ -1,5 +1,5 @@
 import { webTarballInstallArgs } from './web-test-install.mjs'
-import { answerFixtureQuestions, installFixtureQuestionAnswers, answerTaskStartupForTest } from './lib/web-test-navigation.mjs'
+import { answerFixtureQuestions, installFixtureQuestionAnswers } from './lib/web-test-navigation.mjs'
 import { newSessionForTest } from './browser-session.mjs'
 import { selectedDshRuntime } from './dsh-fixture-identity.mjs'
 import { webTestPort } from './test-web-port.mjs';
@@ -106,7 +106,6 @@ export async function apply(ctx) {
     await editor.waitFor()
     await page.screenshot({ path: join(base, 'initial.png') })
     await command('/shortcut-fixture seed')
-    await answerTaskStartupForTest(page)
     await page.getByRole('button',{name:'Diff レビュー',exact:true}).waitFor()
     const records = async () => (await readFile(answers, 'utf8').catch(() => '')).trim().split('\n').filter(Boolean).map(line => JSON.parse(line))
     const seed = await poll(async () => (await records()).find(r => r.mode === 'seed'))

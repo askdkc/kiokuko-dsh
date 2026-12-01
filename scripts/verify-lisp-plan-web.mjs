@@ -1,7 +1,7 @@
 import { webTarballInstallArgs } from './web-test-install.mjs'
 import { newSessionForTest } from './browser-session.mjs'
 import { selectedDshRuntime } from './dsh-fixture-identity.mjs'
-import { answerFixtureQuestions, installFixtureQuestionAnswers, answerTaskStartupForTest, fixtureQuestionCardsVisible, fixtureQuestionHandlerFailures } from './lib/web-test-navigation.mjs';
+import { answerFixtureQuestions, installFixtureQuestionAnswers, fixtureQuestionCardsVisible, fixtureQuestionHandlerFailures } from './lib/web-test-navigation.mjs';
 import { webTestPort } from './test-web-port.mjs';
 import { completeVerification } from './verification-completion.mjs';
 // Packed Kiokuko, native agent-loop Plan tools and Web approval UI; scripted local generation.
@@ -93,7 +93,6 @@ ctx.commands.register({name:'lisp-plan-fixture',description:'Native Plan accepta
   const command = async text => {
     await sendable(() => editor.fill(text))
     await sendable(() => page.getByRole('button', { name: 'Send message', exact: true }).click())
-    if (text.endsWith(' seed')) await answerTaskStartupForTest(page, 'decision OFF / Lisp OFF')
   }
   const records = async () => (await readFile(receipts, 'utf8').catch(() => '')).trim().split('\n').filter(Boolean).map(JSON.parse)
   await command('/lisp-plan-fixture seed')

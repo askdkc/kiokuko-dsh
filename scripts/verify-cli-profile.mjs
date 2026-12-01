@@ -420,7 +420,7 @@ async function tui(resumeSessionId) {
       // A cold primary continuation may retain only its ancestor's protection.
       if (native('command/done')[0]?.event.data.text.includes('Lisp: DISABLED')) {
         recovery.required = true
-        const blockedText = 'profile-fixture-protected-resume'
+        const blockedText = 'Fix the parser in src/parser.mjs and add a regression test.'
         // Startup can now recover Lisp explicitly. Cancel that setting once to
         // prove no input/provider dispatch occurs before the visible recovery.
         cancelStartup = true

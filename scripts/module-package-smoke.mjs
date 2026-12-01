@@ -139,7 +139,7 @@ try {
     await parent.whenIdle()
     assert.deepEqual(failures, [])
     assert.equal(provider.requests.length, 1)
-    assert.ok(questions.every(id => startupQuestions.has(id) || ['taskType', 'target', 'expected'].includes(id) || id.startsWith('repository-learning:')), JSON.stringify(questions)); assert.equal(startupQuestions.size, 1, 'one explicit startup choice before the default native request')
+    assert.ok(questions.every(id => startupQuestions.has(id) || ['taskType', 'target', 'expected'].includes(id) || id.startsWith('repository-learning:')), JSON.stringify(questions)); assert.equal(startupQuestions.size, 0, 'explaining the system does not ask for coding preferences')
     const { openConnection } = await import(pathToFileURL(join(packageRoot, 'dist/db/connection.js')))
     const db = openConnection(configuration.databasePath)
     try {
@@ -154,7 +154,7 @@ try {
     assert.ok(provider.requests.length > count, `native model path did not run: ${task}; ${JSON.stringify(failures)}; ${JSON.stringify(parent.session.snapshotEvents().filter(event => event.type === "turn/end"))}`)
   }
   assert.ok(questions.every(id => ['taskType', 'target', 'expected'].includes(id) || id.startsWith('repository-learning:') || startupQuestions.has(id)), 'Only explicit fixture intake and memory questions are permitted')
-  assert.equal(startupQuestions.size, 1, 'startup choice is reused for later tasks in the same chat')
+  assert.equal(startupQuestions.size, 0, 'greetings, summaries and explanations do not ask for coding preferences')
   assert.ok(provider.requests.every(request => !JSON.stringify(request).includes('submit_ideal')), 'ordinary requests do not receive role directives')
   // Exercise memory lifecycle through the packed full/core native entry points.
   const { openConnection } = await import(pathToFileURL(join(packageRoot, 'dist/db/connection.js')))

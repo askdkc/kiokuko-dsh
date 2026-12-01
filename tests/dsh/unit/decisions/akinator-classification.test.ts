@@ -20,12 +20,12 @@ test('a whole-message greeting is conversation, not an implementation request', 
 test('startup without a decision provider only offers a coding choice for implementation', async () => {
   for (const task of [
     'このURLの本文を要約して https://example.org/article', 'コードを変更せずに、この実装を検証して',
-    '文章を読みやすく修正して', '明日の予定を追加して', 'Create a calendar event.', 'Review src/parser.ts.',
+    '文章を読みやすく修正して', '明日の予定を追加して', 'お茶を入れて', '買い物リストに果物をまとめて入れて', 'Create a calendar event.', 'Review src/parser.ts.',
     'Explain how to fix the parser.', 'Review this example:\n```\nImplement the parser.\n```',
     '「コードを修正して」を英訳して', 'Translate "Implement the parser" into Japanese.',
   ]) assert.equal(await skipNonCodingStartup(undefined, 'offline', task, signal()), true, task)
   for (const task of ['このURLを参考に parser.ts を修正して', '実装して', 'hello! Please fix the failing parser.',
-    'Implement a parser.', 'Add validation to the API.', 'コードを書いて']) {
+    'Implement a parser.', 'Add validation to the API.', 'コードを書いて', 'src/parser.mjs の A/B/C をまとめて入れて。通常実行で。']) {
     assert.equal(await skipNonCodingStartup(undefined, 'offline', task, signal()), false, task)
   }
 })
