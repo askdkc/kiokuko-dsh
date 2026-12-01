@@ -75,6 +75,21 @@ test('a protected write requires every page of the 4,188-character prototype res
    assert.equal(await readFile(path, 'utf8'), '42')
  } finally { await f.close() }
 })
+test('research and prose editing start immediately and leave the first coding choice available', {timeout:120000}, async () => {
+  const f = await nativeSkillFixture({packages, ...(packageRoot ? {packageRoot} : {}), mode:'compiled', extra,
+    startupChoice:'decision OFF / Lisp OFF'})
+  try {
+    for (const request of ['このURLを要約して https://example.org/article', '文章を読みやすく修正して']) {
+      f.responses.push(f.mock.textResponse('Done.'))
+      await f.turn(request)
+      assert.equal(f.startupQuestions.length, 0, request)
+    }
+    f.responses.push(f.mock.textResponse('Coding mode selected.'))
+    await f.turn('このURLを参考に parser.ts を修正して https://example.org/article')
+    assert.equal(f.startupQuestions.length, 1)
+  } finally { await f.close() }
+})
+
 for(const explicit of [false,true])test(`ordinary implementation offers Lisp before the first model request (${explicit?'adapter':'public'})`,{timeout:120000},async()=>{
  let asked=0
  const f=await nativeSkillFixture({packages,...(packageRoot ? {packageRoot} : {}),explicit,mode:'compiled',extra,nativeAnswer:async q=>{if(q.questions[0].id.startsWith('task-startup:')){asked++;if(asked===1)assert.equal(f.model.requests.length,0);return answerTaskStartup(q,'decision OFF / Lisp OFF')}if(['taskType','target','expected'].includes(q.questions[0].id))return{answers:[{id:q.questions[0].id,selected:q.questions[0].id==='taskType'?['実装・変更']:[],custom:q.questions[0].id==='taskType'?'':'the current source improvement'}]};throw new Error('unexpected question') }})
@@ -115,7 +130,7 @@ test('a configured request-intent decision arms the early Lisp offer for convers
 test('manual ON routes implementation through Lisp without a mandatory prototype; optional inspection and OFF work',{timeout:120000},async()=>{
  let asked=0;const f=await nativeSkillFixture({packages,...(packageRoot ? {packageRoot} : {}),mode:'compiled',extra,startupChoices:['decision OFF / Lisp ON','decision OFF / Lisp OFF'],nativeAnswer:async q=>{asked++;return{answers:[{id:q.questions[0].id,selected:['使わない']}]}}}),fibers:any[]=[]
  const command=async(action:string)=>{const r=(await f.ctx.commands.execute(f.agent,`/kioku-lisp ${action}`,[],new AbortController().signal)).result;assert.equal(r.kind,'success',r.text);return r}
- const js='require("fs").writeFileSync("implemented.txt","42")',shell=`${process.execPath} -e '${js}'`
+ const js='require("fs").writeFileSync("answer.cjs","module.exports = 42")',shell=`${process.execPath} -e '${js}'`
  try{
  for(const name of ['dsh-subprocess-local','dsh-bash-local','dsh-shell-env','dsh-tool-bash']){const p=await import(pathToFileURL(join(packages,'@deepseek-ai',name,'lib/index.js')).href);fibers.push(await f.ctx.plugin(p.default??p,name==='dsh-bash-local'?{cwd:f.dir}:name==='dsh-shell-env'?{dshHome:f.dir}:{}))}
  await command('enable')
@@ -133,7 +148,7 @@ test('manual ON routes implementation through Lisp without a mandatory prototype
  f.responses.push(
    f.mock.toolCallResponse('premature','bash',{command:shell,description:'Attempt direct shell while Lisp is selected'}),
    async (q:any)=>{
-     denied(q,'premature'); await assert.rejects(readFile(join(f.dir,'implemented.txt')),{code:'ENOENT'})
+     denied(q,'premature'); await assert.rejects(readFile(join(f.dir,'answer.cjs')),{code:'ENOENT'})
      return f.mock.toolCallResponse('before-prototype','lisp_eval',{operationId:'before-prototype',code:processCode})
    },
    (q:any)=>{
@@ -149,7 +164,7 @@ test('manual ON routes implementation through Lisp without a mandatory prototype
    (q:any)=>{assert.equal(result(q,'inspect-prototype').isError,false);return f.mock.toolCallResponse('implementation','lisp_eval',{operationId:'after-prototype',code:processCode})},
    (q:any)=>{succeeded(q,'implementation');return f.mock.textResponse('Prototype inspected and implementation ran; final tests remain separate.')}
  )
- await f.turn('implemented.txt を作成して、42 を保存して。');assert.equal(await readFile(join(f.dir,'implemented.txt'),'utf8'),'42');assert.equal(asked,0)
+ await f.turn('42 をエクスポートするモジュールを answer.cjs に実装して。');assert.equal(await readFile(join(f.dir,'answer.cjs'),'utf8'),'module.exports = 42');assert.equal(asked,0)
  const status=JSON.parse((await command('status --json')).text);assert.equal(status.codingPreparation.verified,true)
  await command('disable');f.responses.push((q:any)=>{assert.ok(!q.tools.some((t:any)=>t.name==='lisp_eval'));return f.mock.textResponse('Lisp disabled.')});await f.turn('設定状態を説明して。');assert.equal(asked,0)
  }finally{for(const fiber of fibers.reverse())await fiber.dispose();await f.close()}
@@ -281,7 +296,8 @@ for (const reload of [false, true]) test(`manual ON supplies a formal Goal choic
    f.responses.push(...codingPrelude(f.mock,'manual'), (request:any) => {
      const workflow = toolValue(request,'manual-propose')
      assert.equal(workflow.choice.state,'yes')
-     assert.equal(f.startupQuestions.length,1);assert.equal(workflow.choice.answerRef,f.startupQuestions[0]!.id,'Goal must use the exact accepted startup setting')
+     assert.equal(f.startupQuestions.length,0, 'the opaque request does not open a startup card');assert.equal(workflow.choice.answerRef,
+       `manual-session:${f.agent.session.id}:${workflow.workflowId}:${workflow.scopeVersion}`, 'the formal coding choice inherits the explicit manual session setting')
      assert.equal(workflow.assessment.verified,false)
      return f.mock.textResponse('Goal prepared; Lisp remains selected and verification is pending.')
    })
@@ -317,7 +333,7 @@ for(const mode of ['explicit','numeric','skip','ASK_CANCELLED'] as const)test(`n
   await send('Explain what happened without changing code.')
   assert.equal(asked,1);assert.equal(f.model.requests.length,1)
   const after=JSON.parse((await f.ctx.commands.execute(f.agent,'/kioku-lisp status --json',[],new AbortController().signal)).result.text)
-  assert.equal(after.codingPreparation.phase,'declined','the separate explanation accepted an explicit Lisp OFF setting');assert.equal(after.codingPreparation.attempts,0);assert.equal(after.codingPreparation.verified,false);assert.equal(startupSettings,2)
+  assert.equal(after.codingPreparation.phase,'cancelled','an explanation cannot replace the prior cancellation with a new Lisp choice');assert.equal(after.codingPreparation.attempts,0);assert.equal(after.codingPreparation.verified,false);assert.equal(startupSettings,1)
   assert.deepEqual(errors,[])
  }finally{offError();await f.close()}
 })

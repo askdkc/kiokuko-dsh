@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { isTrivialConversation } from '../../../../src/akinator/domain.js'
-import { buildAkinatorClassificationBatch, classifyTaskForIntake, createStartupConversationGate, suppressStartupDialogForConversation, WORK_REQUEST_GATE_PROBABILITY } from '../../../../src/dsh/decisions/akinator-classification.js'
+import { buildAkinatorClassificationBatch, classifyTaskForIntake, createStartupCodingGate, skipNonCodingStartup } from '../../../../src/dsh/decisions/akinator-classification.js'
 import { TypedDecisionsConfig } from '../../../../src/dsh/decisions/config.js'
 import { DecisionService } from '../../../../src/dsh/decisions/service.js'
 import { DecisionError, questionType } from '../../../../src/dsh/decisions/contracts.js'
@@ -17,6 +17,19 @@ test('a whole-message greeting is conversation, not an implementation request', 
     assert.equal(isTrivialConversation(work), false, work)
 })
 
+test('startup without a decision provider only offers a coding choice for implementation', async () => {
+  for (const task of [
+    'このURLの本文を要約して https://example.org/article', 'コードを変更せずに、この実装を検証して',
+    '文章を読みやすく修正して', '明日の予定を追加して', 'Create a calendar event.', 'Review src/parser.ts.',
+    'Explain how to fix the parser.', 'Review this example:\n```\nImplement the parser.\n```',
+    '「コードを修正して」を英訳して', 'Translate "Implement the parser" into Japanese.',
+  ]) assert.equal(await skipNonCodingStartup(undefined, 'offline', task, signal()), true, task)
+  for (const task of ['このURLを参考に parser.ts を修正して', '実装して', 'hello! Please fix the failing parser.',
+    'Implement a parser.', 'Add validation to the API.', 'コードを書いて']) {
+    assert.equal(await skipNonCodingStartup(undefined, 'offline', task, signal()), false, task)
+  }
+})
+
 const typesafeConfiguration = () => TypedDecisionsConfig.parse({ provider: 'typesafe' })
 const noulService = (probability: number, calls = { count: 0 }) => new DecisionService(typesafeConfiguration(), () => ({
   capabilities: { maxQuestions: 8, maxChoices: 255, maxBytes: 262144, questionTypes: ['choice', 'noul', 'score'] as const },
@@ -25,24 +38,20 @@ const noulService = (probability: number, calls = { count: 0 }) => new DecisionS
     assert.equal(questionType(batch.questions[0]!), 'noul', JSON.stringify(batch))
     assert.deepEqual(batch.state, { task: 'How have you been?' })
     return { provider: 'typesafe', requestedModel: 'jev-latest', policyVersion: 'fixture',
-      answers: [{ id: 'work-request-gate', status: 'measured' as const, type: 'noul' as const, probability }] }
+      answers: [{ id: 'coding-request-gate', status: 'measured' as const, type: 'noul' as const, probability }] }
   },
 }))
 
-test('the startup dialog gate suppresses only confidently conversational messages', async () => {
-  assert.equal(WORK_REQUEST_GATE_PROBABILITY, 0.2)
-  const low = noulService(0.05)
-  assert.equal(await suppressStartupDialogForConversation(low, 'gate-low', 'How have you been?', signal()), true)
-  const boundary = noulService(WORK_REQUEST_GATE_PROBABILITY)
-  assert.equal(await suppressStartupDialogForConversation(boundary, 'gate-boundary', 'How have you been?', signal()), false)
-  const ambiguous = noulService(0.5)
-  assert.equal(await suppressStartupDialogForConversation(ambiguous, 'gate-ambiguous', 'How have you been?', signal()), false)
+test('the startup choice follows a confident coding measurement and falls back on uncertainty', async () => {
+  assert.equal(await skipNonCodingStartup(noulService(0.05), 'gate-low', 'How have you been?', signal()), true)
+  assert.equal(await skipNonCodingStartup(noulService(0.9), 'gate-high', 'How have you been?', signal()), false)
+  assert.equal(await skipNonCodingStartup(noulService(0.5), 'gate-ambiguous', 'How have you been?', signal()), true)
 })
 
 test('a pre-dialog measurement leaves the turn binding available for the startup choice', async () => {
   const service = noulService(0.9)
   const requestId = 'startup-turn'
-  assert.equal(await suppressStartupDialogForConversation(service, requestId, 'How have you been?', signal()), false)
+  assert.equal(await skipNonCodingStartup(service, requestId, 'How have you been?', signal()), false)
   assert.equal(await service.readStartup(requestId), undefined)
   const choice = { decision: false, lisp: true }
   const binding = await service.bindStartup(requestId, choice, signal())
@@ -50,24 +59,24 @@ test('a pre-dialog measurement leaves the turn binding available for the startup
   assert.deepEqual(binding.startup, choice)
 })
 
-test('the startup dialog gate shows the dialog whenever the provider cannot measure conversation', async () => {
-  assert.equal(await suppressStartupDialogForConversation(undefined, 'gate-absent', 'How have you been?', signal()), false)
+test('the startup dialog gate omits the dialog for conversation when the provider cannot classify it', async () => {
+  assert.equal(await skipNonCodingStartup(undefined, 'gate-absent', 'How have you been?', signal()), true)
   const off = typesafeConfiguration(); off.mode = 'off'
   const calls = { count: 0 }
   const disabled = new DecisionService(off, () => ({ capabilities: { maxQuestions: 8, maxChoices: 255, maxBytes: 262144 }, evaluate: async () => { calls.count++; throw new Error('off must not dispatch') } }))
-  assert.equal(await suppressStartupDialogForConversation(disabled, 'gate-off', 'How have you been?', signal()), false)
+  assert.equal(await skipNonCodingStartup(disabled, 'gate-off', 'How have you been?', signal()), true)
   assert.equal(calls.count, 0)
   const failing = new DecisionService(typesafeConfiguration(), () => ({
     capabilities: { maxQuestions: 8, maxChoices: 255, maxBytes: 262144, questionTypes: ['noul'] },
     evaluate: async () => { throw new Error('provider outage') },
   }))
-  assert.equal(await suppressStartupDialogForConversation(failing, 'gate-error', 'How have you been?', signal()), false)
+  assert.equal(await skipNonCodingStartup(failing, 'gate-error', 'How have you been?', signal()), true)
   const abstaining = new DecisionService(typesafeConfiguration(), () => ({
     capabilities: { maxQuestions: 8, maxChoices: 255, maxBytes: 262144, questionTypes: ['choice', 'noul', 'score'] as const },
     evaluate: async () => ({ provider: 'typesafe', requestedModel: 'jev-latest', policyVersion: 'fixture',
-      answers: [{ id: 'work-request-gate', status: 'abstained' as const, reason: 'uncertain' as const }] }),
+      answers: [{ id: 'coding-request-gate', status: 'abstained' as const, reason: 'uncertain' as const }] }),
   }))
-  assert.equal(await suppressStartupDialogForConversation(abstaining, 'gate-abstain', 'How have you been?', signal()), false)
+  assert.equal(await skipNonCodingStartup(abstaining, 'gate-abstain', 'How have you been?', signal()), true)
 })
 
 test('the startup dialog gate deduplicates a message within its turn', async () => {
@@ -79,10 +88,10 @@ test('the startup dialog gate deduplicates a message within its turn', async () 
       calls.push(task)
       const probability = task === 'How have you been?' ? 0.05 : 0.9
       return { provider: 'typesafe', requestedModel: 'jev-latest', policyVersion: 'fixture',
-        answers: [{ id: 'work-request-gate', status: 'measured' as const, type: 'noul' as const, probability }] }
+        answers: [{ id: 'coding-request-gate', status: 'measured' as const, type: 'noul' as const, probability }] }
     },
   }))
-  const gate = createStartupConversationGate(service)
+  const gate = createStartupCodingGate(service)
   assert.equal(await gate('gate-cache-1', 'How have you been?', signal()), true)
   assert.equal(await gate('gate-cache-1', 'How have you been?', signal()), true)
   assert.deepEqual(calls, ['How have you been?'], 'the same turn and message must not dispatch the provider twice')

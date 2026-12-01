@@ -140,7 +140,7 @@ See [setup, APIs, limits and recovery](docs/lisp.md).
 <a id="startup-defaults"></a>
 ## Startup defaults for Lisp and decisions
 
-The first turn asks whether to use typed decisions and Lisp, then reuses that choice for subsequent turns in the same chat and repository, including after restart. Settings → General → **Kiokuko startup defaults** sets the answer that card preselects, so a routine task starts from your usual choice.
+The first coding request asks whether to use typed decisions and Lisp. Later coding requests in the same chat and repository reuse the choice, including after restart. URL research, verification and prose editing start directly. Settings → General → **Kiokuko startup defaults** sets the answer that card preselects, so a routine task starts from your usual choice.
 
 | Setting | Values | Effect |
 |---|---|---|

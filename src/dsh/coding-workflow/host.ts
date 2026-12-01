@@ -20,8 +20,7 @@ import {
   type CodingWorkflow,
 } from './contracts.js'
 import {
-  codingControlOrRead,
-  codingControlCarrier,
+  codingToolEffect,
   codingLiteralCarrier,
   executionRequestAction,
   CODING_READ_ONLY,
@@ -573,20 +572,17 @@ export function mountCodingWorkflow(
           execution.name,
           execution.arguments,
         )
+        const name = carrier?.name ?? execution.name
+        const args = carrier?.arguments ?? execution.arguments
         if (
-          codingControlOrRead(execution.name) ||
-          codingControlCarrier(execution.name, execution.arguments) ||
-          (carrier &&
-            ctx.tools.get?.(carrier, identity.agent)?.[CODING_READ_ONLY] ===
-              true) ||
-          ctx.tools.get?.(execution.name, identity.agent)?.[
-            CODING_READ_ONLY
-          ] === true
+          codingToolEffect(name, args) === 'read' ||
+          (carrier && ctx.tools.get?.(name, identity.agent)?.[CODING_READ_ONLY] === true) ||
+          ctx.tools.get?.(execution.name, identity.agent)?.[CODING_READ_ONLY] === true
         )
           return next()
         try {
-          executionRequestAction(identity.requestIntent, identity.requestIntentContext, carrier ?? execution.name)
-          const value = await host.runtime.withDatabase(db => assertCodingDispatch(db, identity, carrier ?? execution.name))
+          executionRequestAction(identity.requestIntent, identity.requestIntentContext, name, args)
+          const value = await host.runtime.withDatabase(db => assertCodingDispatch(db, identity, name))
           if (value) {
             const command = foregroundNativeCommand(
               execution,

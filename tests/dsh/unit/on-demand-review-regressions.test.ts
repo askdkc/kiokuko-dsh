@@ -1464,6 +1464,120 @@ test('native file evidence: foreign agent and pending memory cannot borrow read 
   assert.equal(f.admissions.length, 0)
   assert.equal(calls.length, 0)
 })
+const browseUrl = 'https://example.org/article'
+const browseTask = `このURLの本文を要約して ${browseUrl}`
+const browseCalls = [
+  ['mcp__browse__status', {}, 'connected'],
+  ['mcp__browse__tabs', { action: 'list' }, 'article tab'],
+  ['mcp__browse__tabs', { action: 'new', url: browseUrl }, 'tab opened'],
+  ['mcp__browse__execute', { code: "return 'test';" }, 'test'],
+  ['mcp__browse__execute', {
+    code: `await page.goto('${browseUrl}'); return await page.locator('body').innerText();`,
+  }, 'The heron returned to the river.'],
+  ['mcp__browse__tabs', { action: 'close', tab: 'article' }, 'tab closed'],
+] as const
+
+test('native browse: only status and tab listing are read-only', () => {
+  for (const [name, args] of browseCalls.slice(0, 2)) assert.equal(codingToolEffect(name, args), 'read')
+  for (const [name, args] of browseCalls.slice(2)) assert.equal(codingToolEffect(name, args), 'process')
+  for (const args of [{}, { action: 'close' }, { action: 'close', tab: 'article', group: 'all' },
+    { action: 'close', tabs: [1, 2] }, { action: 'focus' }, null]) {
+    assert.equal(codingToolEffect('mcp__browse__tabs', args), 'unknown')
+  }
+  assert.equal(codingToolEffect('mcp__other__execute', { code: "return 'test';" }), 'unknown')
+})
+
+function registerBrowseTool(t: TestContext, f: Awaited<ReturnType<typeof fixture>>, name: string) {
+  const calls: unknown[] = []
+  t.after(f.ctx.tools.register({
+    name, parameters: { type: 'object' },
+    output: { schema: { type: 'string' }, render: (_args: unknown, text: string) => [{ type: 'text', text }] },
+    execute(args: unknown) {
+      calls.push(args)
+      const expected = browseCalls.find(([tool, input]) => tool === name && JSON.stringify(input) === JSON.stringify(args))
+      assert.ok(expected, 'unexpected browse operation')
+      return expected[2]
+    },
+  }))
+  return calls
+}
+
+for (const [name, args, reply] of browseCalls) {
+  test(`native browse: first call returns ${reply} without a task`, async t => {
+    const f = await fixture(t, { nativeOwnership: async () => 'unowned' })
+    const calls = registerBrowseTool(t, f, name)
+    await f.capture([human('url', browseTask)])
+    const result = await f.execute(name, args)
+    assert.equal(result.isError, false, JSON.stringify(result.content))
+    assert.deepEqual(result.content, [{ type: 'text', text: reply }])
+    assert.deepEqual(calls, [args])
+    assert.equal(f.admissions.length, 0)
+  })
+}
+
+for (const action of ['research', 'verify'] as const) {
+  test(`native browse: prepared ${action} returns registered tool output`, async t => {
+    const messages = [human('url', browseTask)]
+    const context = createRequestIntentContext({ task: browseTask, messageRefs: requestIntentMessageRefs(messages, browseTask) })!
+    const intent = { relation: 'new', action, evidenceRefs: requestIntentReferenceIds(context) } as const
+    const decision = bindMainModelRequestIntent(intent, context)!
+    const f = await fixture(t, { interpret: async () => ({ decision, context }) })
+    const db = openConnection(':memory:')
+    t.after(() => db.close())
+    migrateDatabase(db)
+    const { mountCodingWorkflow } = await import('../../../src/dsh/coding-workflow/host.js')
+    t.after(mountCodingWorkflow(f.ctx, {
+      runtime: { withDatabase: async (fn: DshDatabaseOperation<any>) => fn(db, undefined as never) } as any,
+      resolve: () => {
+        const prepared = f.prepareRequests.at(-1)
+        return prepared && { agent: f.agent, runId: 'browse-test', sessionId: f.session.id, repositoryRoot: '/tmp',
+          requestIntent: prepared.requestIntent, requestIntentContext: prepared.context }
+      },
+      lisp: () => undefined,
+    }))
+    const calls = new Map([...new Set(browseCalls.map(([name]) => name))].map(name => [name, registerBrowseTool(t, f, name)]))
+    await f.capture(messages)
+    const prepared = await f.execute(TASK_PREPARE_TOOL, { requestIntent: intent })
+    assert.equal(prepared.value.prepared, true, JSON.stringify(prepared.content))
+    assert.equal(f.prepareRequests[0]?.requestIntent?.action, action)
+    for (const [name, args, reply] of browseCalls) {
+      const result = await f.execute(name, args)
+      assert.equal(result.isError, false, JSON.stringify(result.content))
+      assert.deepEqual(result.content, [{ type: 'text', text: reply }])
+      assert.deepEqual(calls.get(name)?.at(-1), args)
+    }
+    const blocked = await f.execute('mcp__browse__tabs', { action: 'close' })
+    assert.match(JSON.stringify(blocked.content), /not artifact changes/)
+    assert.equal(calls.get('mcp__browse__tabs')?.length, 3)
+  })
+}
+
+for (const outcome of ['allowed-once', 'rejected', 'stop'] as const) {
+  test(`native browse: DSH approval returns ${outcome} to the caller`, async t => {
+    const f = await fixture(t, { nativeOwnership: async () => 'unowned' })
+    const [name, args, reply] = browseCalls[3]
+    const calls = registerBrowseTool(t, f, name)
+    const controller = new AbortController()
+    let approvals = 0
+    f.ctx.provide('approval', { request: async (request: any) => {
+      assert.equal(request.toolName, name)
+      approvals++
+      if (outcome !== 'stop') return outcome
+      controller.abort(new Error('Human Stop'))
+      return 'cancelled'
+    } })
+    t.after(f.ctx.on('tools/pre-execute', () => ({ kind: 'ask', reason: 'native browser approval' })))
+    await f.capture([human('url', browseTask)])
+    const result = await f.execute(name, args, { signal: controller.signal })
+    assert.equal(approvals, 1, JSON.stringify(result.content))
+    assert.equal(f.admissions.length, 0)
+    assert.equal(result.isError, outcome !== 'allowed-once')
+    assert.deepEqual(calls, outcome === 'allowed-once' ? [args] : [])
+    if (outcome === 'allowed-once') assert.deepEqual(result.content, [{ type: 'text', text: reply }])
+    else assert.match(JSON.stringify(result.content), outcome === 'stop' ? /aborted before dispatch/ : /rejected/)
+  })
+}
+
 for (const taskType of [undefined, 'chat', 'debug'] as const)
   for (const name of ['web_search', 'web_fetch']) {
     test(`native web evidence: ${name} with ${taskType ?? 'unclassified'} advice`, async (t) => {

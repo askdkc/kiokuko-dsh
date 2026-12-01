@@ -16,7 +16,6 @@ for (const conflict of [false, true]) test(`native Lisp finishes across reload a
   const f = await nativeSkillFixture({
     packages,
     ...(process.env.KIOKUKO_SKILL_PACKAGE_ROOT ? { packageRoot: process.env.KIOKUKO_SKILL_PACKAGE_ROOT } : {}),
-    startupChoice: 'decision OFF / Lisp ON',
     extra: {
       lisp: { enabled: true, executionMode: 'development', sbclPath: process.env.KIOKUKO_LISP_SBCL },
       typedDecisions: { mode: 'off' }, answerReview: { mode: 'off' }, memoryReview: { mode: 'off' },
@@ -63,6 +62,8 @@ for (const conflict of [false, true]) test(`native Lisp finishes across reload a
       fibers.push(await f.ctx.plugin(plugin.default ?? plugin,
         name === 'dsh-bash-local' ? { cwd: f.dir } : name === 'dsh-shell-env' ? { dshHome: f.dir } : {}))
     }
+    const enabled = await f.ctx.commands.execute(f.agent, '/kioku-lisp enable', [], new AbortController().signal)
+    assert.equal(enabled.result.kind, 'success')
     const script = "const fs=require('node:fs');fs.writeFileSync('artifact.json',JSON.stringify({answer:42}));if(JSON.parse(fs.readFileSync('artifact.json')).answer!==42)process.exit(1);console.log('artifact verified')"
     f.responses.push(
       f.mock.toolCallResponse('write-artifact', 'lisp_eval', { operationId: 'write-artifact',
@@ -75,6 +76,7 @@ for (const conflict of [false, true]) test(`native Lisp finishes across reload a
       },
     )
     await f.turn('artifact.json を作成して answer に42を入れてください。\n保存後にJSONとして読み直して検証してください。\n外部には公開しないでください。')
+    assert.equal(f.startupQuestions.length, 0, 'manual Lisp works for data tasks without a coding choice')
     assert.deepEqual(JSON.parse(await readFile(join(f.dir, 'artifact.json'), 'utf8')), { answer: 42 })
     const deadline = Date.now() + 10000
     // Wait for the terminal capture observation, not for an arbitrary quiet interval.
