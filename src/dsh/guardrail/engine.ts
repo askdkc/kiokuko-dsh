@@ -54,7 +54,7 @@ function runEngine(runtime:ReturnType<typeof openProtocolRuntime>,args:string[],
       if(target==='stdout')stdout=Buffer.concat([stdout,chunk]);else stderr=Buffer.concat([stderr,chunk])
       if((target==='stdout'?stdout:stderr).length>options.maxBuffer)stop(Error('Protocol engine output exceeded maxBuffer'))
     }
-    child.stdout.on('data',(chunk:Buffer)=>collect('stdout',chunk));child.stderr.on('data',(chunk:Buffer)=>collect('stderr',chunk))
+    child.stdout!.on('data',(chunk:Buffer)=>collect('stdout',chunk));child.stderr!.on('data',(chunk:Buffer)=>collect('stderr',chunk))
     child.once('error',error=>{if(settled)return;settled=true;clearTimeout(timer);reject(error)})
     child.once('close',(code,signal)=>{
       if(settled)return;settled=true;clearTimeout(timer)

@@ -108,10 +108,10 @@ export async function runMicroJudge(problem: FiniteDomainProblem, inputId: strin
       const abort=()=>stop('cancelled'),timer=setTimeout(()=>stop('timeout'),deadline)
       signal.addEventListener('abort',abort,{once:true});if(signal.aborted)abort()
       const finish=(value:{output?:string;reason?:Extract<MicroJudgeResult,{state:'unavailable'}>['reason']})=>{if(done)return;done=true;clearTimeout(timer);signal.removeEventListener('abort',abort);resolve(value)}
-      child.on('error',()=>finish({reason:reason??'process_failed'}));child.stdin.on('error',()=>stop('process_failed'))
-      child.stdout.on('data',(chunk:Buffer)=>{if(output.length+chunk.length>16384){stop('output_limit');return}output=Buffer.concat([output,chunk])})
+      child.on('error',()=>finish({reason:reason??'process_failed'}));child.stdin!.on('error',()=>stop('process_failed'))
+      child.stdout!.on('data',(chunk:Buffer)=>{if(output.length+chunk.length>16384){stop('output_limit');return}output=Buffer.concat([output,chunk])})
       child.on('close',code=>finish(reason?{reason}:code!==0?{reason:'process_failed'}:{output:output.toString('utf8')}))
-      child.stdin.end(`${MICRO_JUDGE_VERSION}\t${inputId}\t${inputDigest}\t${payload}\n`)
+      child.stdin!.end(`${MICRO_JUDGE_VERSION}\t${inputId}\t${inputDigest}\t${payload}\n`)
     })
     if(signal.aborted)return unavailable('cancelled')
     if(execution.reason)return unavailable(execution.reason)
