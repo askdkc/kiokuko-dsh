@@ -1074,10 +1074,8 @@
           "modules",
           "pack-check"
         ],
-        "skills-source": [
-          "skill-delivery-source"
-        ],
-        "skills-packed": [
+        "skills": [
+          "skill-delivery-source",
           "skill-delivery-packed"
         ]
       }

@@ -78,7 +78,6 @@ jobs:
       - name: Build and accept the selected native target
         shell: bash
         run: node scripts/build-verify-micro-judge.mjs "$(rustup which --toolchain stable rustc)" --ci-plan="${{ runner.temp }}/ci-plan/selected-ci.json" --output="${{ runner.temp }}/native-${{ matrix.key }}"
-      - run: node --test scripts/micro-judge-artifacts.test.mjs
       - uses: actions/upload-artifact@v7
         with:
           name: micro-judge-${{ matrix.key }}

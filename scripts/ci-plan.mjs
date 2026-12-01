@@ -17,6 +17,7 @@ const ordinaryFiles = /^src\/dsh\/(?:agenticreplay-|answer-|context-|continuity-
 const shared = /^(?:src\/(?:config|db|repository|security|serialization|skills)\/|src\/(?:index|errors)\.ts$|src\/dsh\/(?:core\/|modules\/|generated\/|(?:composition|index|core-runtime|runtime|database|tools|commands|config|task-authority-context|lisp-tool-identity)\.ts$))/;
 const fullInputs = /^(?:\.github\/|scripts\/|tests\/|skills\/|migrations\/|dsh\/|docs\/guardrail-licenses\/)|(?:^|\/)(?:package(?:-lock)?\.json|pnpm-lock\.yaml|Cargo\.(?:toml|lock)|tsconfig[^/]*\.json|\.npmrc)$/;
 const ui = /^src\/(?:client|models-client)\.ts$|^src\/dsh\/(?:model-selection-ui|session-log-surface|diff-review-surface)\.ts$/;
+const codingUi = /^src\/dsh\/(?:coding-workflow\/|decisions\/akinator-classification\.ts$|task-startup\.ts$)/;
 const native = /^(?:crates\/|lisp\/|guardrail\/|micro-judge\/|src\/dsh\/(?:lisp\/|host-adapter\/|native-[^/]+\.ts$|lisp-[^/]+\.ts$|[^/]*host[^/]*\.ts$|(?:host-adapter|owned-execution|paths|startup-recovery)\.ts$))/;
 
 export function selectChanges(request) {
@@ -24,9 +25,8 @@ export function selectChanges(request) {
   const full = reason => ({ mode: 'full', reason, browser: true, platforms: Object.keys(ciPlatforms) });
   if (request.dshSha !== undefined) {
     assert.match(request.dshSha, /^[a-f0-9]{40}$/, 'Latest official DSH must be resolved to a full SHA');
-    return full('latest official DSH is an independent compatibility input');
   }
-  if (request.full) return full('manual, release, tag, or explicit complete coverage');
+  if (request.full) return full('scheduled, manual, release, tag, or explicit complete coverage');
   if (!request.available || !Array.isArray(changes) || !changes.length) return full('diff is unavailable or empty');
   let browser = false, application = false;
   const platforms = new Set(['linux-x64']);
@@ -34,9 +34,20 @@ export function selectChanges(request) {
     const file = entry?.path;
     if (!['A', 'M'].includes(entry?.status) || typeof file !== 'string' || file.length > 1024
       || /[\x00-\x1f\\]/.test(file) || file.startsWith('/') || file.split('/').includes('..')) return full('rename, deletion, or ambiguous path/status');
+    // Ordinary DSH unit and integration regressions run in the core lane.
+    // Keep fixtures, helpers and independently owned suites on full coverage.
+    const regression = /^tests\/dsh\/(?:unit|integration)\/(.+)\.test\.ts$/.exec(file);
+    if (regression) {
+      const source = `src/dsh/${regression[1]}.ts`;
+      if (ordinaryFiles.test(source) || ordinaryRoots.test(source)) {
+        application = true;
+        if (codingUi.test(source)) browser = true;
+        continue;
+      }
+    }
     if (fullInputs.test(file) || shared.test(file) || /\/(?:types|contracts|shared|utils)\.[cm]?tsx?$/.test(file)) return full('dependency, build, runtime asset, test contract, or shared input');
     if (/^(?:docs\/.+\.md|README(?:\.[\w-]+)?\.md|CHANGELOG\.md)$/.test(file)) continue;
-    if (ui.test(file)) { browser = true; application = true; continue; }
+    if (ui.test(file) || codingUi.test(file)) { browser = true; application = true; continue; }
     if (native.test(file)) {
       application = true;
       const affected = /(?:darwin|macos)/.test(file) ? ['darwin-arm64'] : /linux/.test(file)
@@ -88,14 +99,17 @@ export function createCiPlan(contract, request, identity) {
     for (const partition of ['native-1', 'native-2']) add(`lisp-${key}-${partition}`, key, [select('lisp', partition)]);
   };
   if (chosen.mode === 'full') {
-    for (const plan of partitionPlans(contract, 'ci-main', 'linux')) add(`main-${plan.partition}`, 'linux-x64', [select('ci-main', plan.partition)], plan.partition === 'consumers');
+    for (const plan of partitionPlans(contract, 'ci-main', 'linux')) {
+      const selectors = [select('ci-main', plan.partition)];
+      if (plan.partition === 'unit-evaluations') selectors.push(select('semantic'));
+      add(`main-${plan.partition}`, 'linux-x64', selectors, plan.partition === 'consumers');
+    }
     for (const key of Object.keys(ciPlatforms)) {
       for (const plan of partitionPlans(contract, 'lisp', ciPlatforms[key].platform)) {
         add(`lisp-${key}-${plan.partition}`, key, [select('lisp', plan.partition)]);
       }
-      add(`semantic-${key}`, key, [select('semantic')]);
     }
-    add('runtime-darwin-arm64', 'darwin-arm64', [select('runtime')]);
+    add('runtime-darwin-arm64', 'darwin-arm64', [select('runtime'), select('semantic')]);
     add('browser', 'linux-x64', [select('browser')]);
   } else if (chosen.mode === 'representative') {
     add(`core-${baseline}`, baseline, [select('ci-main', 'unit-evaluations'), select('ci-main', 'integration')]);
@@ -117,8 +131,7 @@ export function createCiPlan(contract, request, identity) {
     lane.browser = lane.selectors.some(selector => selector.profile === 'browser');
     lane.pnpm = checks.some(check => check.requires?.includes('pnpm')) || lane.browser;
     lane.timeout = chosen.mode === 'representative' && (lane.id.startsWith('core-') || lane.id.startsWith('host-')) ? 40
-      : lane.selectors.some(selector => selector.profile === 'lisp' && selector.partition?.startsWith('native-')) ? 25
-      : lane.selectors.every(selector => selector.profile === 'semantic') ? 15 : 20;
+      : lane.selectors.some(selector => selector.profile === 'lisp' && selector.partition?.startsWith('native-')) ? 25 : 20;
     // Keep the existing setup allowance; sharing removes work, not test budgets.
     if (lane.fixture) lane.timeout += 30;
   }
@@ -184,7 +197,7 @@ if (process.argv[1] && pathToFileURL(realpathSync(process.argv[1])).href === imp
   const event = process.env.GITHUB_EVENT_PATH ? JSON.parse(readFileSync(process.env.GITHUB_EVENT_PATH)) : {};
   const dshSha = process.env.KIOKUKO_EXPECTED_DSH_SHA;
   if (process.env.GITHUB_ACTIONS === 'true') assert.match(dshSha ?? '', /^[a-f0-9]{40}$/, 'CI must resolve latest official DSH before selecting coverage');
-  const request = { ...readChangedFiles(root, event), ...(dshSha === undefined ? {} : {dshSha}), full: ['workflow_dispatch', 'release'].includes(process.env.GITHUB_EVENT_NAME)
+  const request = { ...readChangedFiles(root, event), ...(dshSha === undefined ? {} : {dshSha}), full: ['schedule', 'workflow_dispatch', 'release'].includes(process.env.GITHUB_EVENT_NAME)
     || String(process.env.GITHUB_REF ?? '').startsWith('refs/tags/') };
   execFileSync('git', request.base ? ['diff', '--check', request.base, 'HEAD'] : ['diff', '--check'], { cwd: root, stdio: 'inherit' });
   const selection = createCiPlan(JSON.parse(readFileSync(path.join(root, 'scripts/verification.json'))), request, checkoutIdentity(root,undefined,ciPlatform));

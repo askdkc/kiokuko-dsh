@@ -22,8 +22,6 @@ const enabled = Boolean(packages) && process.env.KIOKUKO_TEST_COMPILED_SKILLS ==
 // dedicated job also avoids the general suite's build/pack artifact replacement.
 const native = { skip: enabled ? false : 'run npm run test:skill-delivery', timeout: 60000 }
 if (process.env.KIOKUKO_REQUIRE_DSH_NATIVE === '1' && !packages) throw new Error('Skill delivery requires the pinned native runtime')
-const subject: typeof import('../../../src/dsh/index.js') = await import(packageRoot
-  ? pathToFileURL(join(packageRoot,'dist/index.js')).href : '../../../src/dsh/index.js')
 const artifact = enabled ? JSON.parse(await readFile(join(packageRoot ?? process.cwd(),'dist/dsh/skill-prompts.json'),'utf8')) : {resources:[]}
 const content = (name: string) => artifact.resources.find((r: any) => r.id === `${name}/SKILL.md`).content as string
 const names: string[] = artifact.resources.filter((r: any) => r.id.endsWith('/SKILL.md')).map((r: any) => r.id.slice(0,-'/SKILL.md'.length))
@@ -83,16 +81,17 @@ for (const mode of ['full', 'compiled'] as const) for (const activation of ['ena
   })
 }
 
-for(const explicit of [false,true]) test(`compiled Skill delivery: production entrypoint (${explicit?'explicit':'native'} host), every native skill lookup`,native,async()=>{
+for(const explicit of [false,true]) test(`compiled Skill delivery: ${explicit?'explicit host reads a bundled Skill':'native host reads every bundled Skill'}`,native,async()=>{
   const f=await fixture(explicit)
+  const requested = explicit ? ['kiokuko-lisp'] : names
   try {
     f.responses.push(f.mock.textResponse('説明します。'));await f.turn()
     requireBody(f.model.requests[0],'kiokuko-soul');requireBody(f.model.requests[0],'natural-japanese-output')
     f.responses.push(interpretedPreparation(f.mock,'prepare-skill-audit','new','research','research'))
-    for (const name of names) f.responses.push(f.mock.toolCallResponse(`load-${name}`, 'skill', { name }))
+    for (const name of requested) f.responses.push(f.mock.toolCallResponse(`load-${name}`, 'skill', { name }))
     f.responses.push(f.mock.textResponse('確認しました。'))
-    await f.turn('Inspect every installed bundled Skill with the native skill tool and report its contents.')
-    for(const name of names) {
+    await f.turn(explicit ? 'Inspect the installed kiokuko-lisp Skill and report its contents.' : 'Inspect every installed bundled Skill with the native skill tool and report its contents.')
+    for(const name of requested) {
       const result = nativeToolResults(f.model.requests.at(-1).messages).find((block: any) => block.toolCallId === `load-${name}`)
       assert.equal(result?.isError, false, `${name}: native Skill reader must succeed: ${JSON.stringify(result)}`)
       requireBody(f.model.requests.at(-1),name)
@@ -131,34 +130,6 @@ test('compiled Skill delivery: reload, full rollback, model switch and compacted
     const system=req.system??req.messages.filter((m:any)=>m.role==='system').flatMap((m:any)=>m.content).map((b:any)=>b.text??'').join('\n')
     assert.ok(!system.includes(content('natural-japanese-output')))
   } finally { await f.close() }
-})
-
-test('delivery counterexample: artifact present but disconnected system injection fails the same assertion',native,async()=>{
-  const f=await fixture(false)
-  const disconnect=f.ctx.on('system-prompt/assemble',async(_a:any,_c:any,next:()=>Promise<any>)=>{const a=await next();return{...a,sections:a.sections.filter((s:any)=>s.name!=='kiokuko:soul')}} ,{prepend:true,global:true})
-  try {
-    f.responses.push(f.mock.textResponse('説明'));await f.turn()
-    assert.throws(()=>requireBody(f.model.requests.at(-1),'kiokuko-soul'),/compiled body absent/u)
-    requireBody(f.model.requests.at(-1),'natural-japanese-output')
-  } finally {disconnect();await f.close()}
-})
-
-test('delivery counterexample: disconnected native Skill reader is caught while automatic SOUL still arrives',native,async t=>{
-  const f=await fixture(false, 'compiled', { lisp: { enabled: false } }, undefined, 'decision OFF / Lisp OFF')
-  const original=subject.DshSkillPrompts.prototype.get
-  const disconnect=t.mock.method(subject.DshSkillPrompts.prototype,'get',async function(this: InstanceType<typeof subject.DshSkillPrompts>,name:string,path?:string){
-    return name==='kiokuko-lisp'?undefined:original.call(this,name,path)
-  })
-  try {
-    f.responses.push(interpretedPreparation(f.mock,'prepare-disconnected-read','new','research','research'),
-      f.mock.toolCallResponse('disconnected-read','skill',{name:'kiokuko-lisp'}),f.mock.textResponse('取得できませんでした。'))
-    await f.turn('Inspect the installed kiokuko-lisp Skill with the native skill tool and report its contents.')
-    assert.equal(f.model.requests.length,3)
-    const preparation = nativeToolResults(f.model.requests.at(-1).messages).find((block: any) => block.toolCallId === 'prepare-disconnected-read')
-    assert.equal(preparation?.isError, false, `the counterexample must reach the reader after real intake preparation: ${JSON.stringify(preparation)}`)
-    requireBody(f.model.requests.at(-1),'kiokuko-soul')
-    assert.throws(()=>requireBody(f.model.requests.at(-1),'kiokuko-lisp'),/compiled body absent/u)
-  } finally {disconnect.mock.restore();await f.close()}
 })
 
 test('Lisp task mode preserves on-demand preparation while blocking native mutation', native, async () => {

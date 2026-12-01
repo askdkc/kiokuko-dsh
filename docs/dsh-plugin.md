@@ -11,7 +11,7 @@ not remove files or dependencies from an installed full package.
 
 ## Compatibility
 
-Compatibility depends on the native APIs exercised by the disposable-profile tests, not a package-version prefix. Each CI run resolves the latest official DSH master, builds that revision and records it with the test evidence. The resolved SHA forces compatibility coverage even for prose-only changes; daily GitHub runs also detect upstream-only changes. The SHA is shared within that run, never reused as a fixed baseline for later runs. Historical release records and locked fixtures remain reproducibility data, not proof of current-upstream support.
+Compatibility depends on the native APIs exercised by the disposable-profile tests, not a package-version prefix. Each CI run records the current official DSH master SHA. Jobs that exercise DSH build that revision. Daily GitHub runs check upstream-only changes on both supported CI platforms. The SHA is shared within that run, never reused as a fixed baseline for later runs. Historical release records and locked fixtures remain reproducibility data, not proof of current-upstream support.
 
 On hosts exposing the batch executor API, development Lisp preserves the Agent’s selected native or PTC executor. Host-owned nested calls use DSH’s exported invocation pipeline, retaining scoped policy, cancellation settlement and host-only task authority. They are not submitted as model batches.
 
@@ -523,22 +523,17 @@ disabled for the current session. Task resume changes task state only. The
 runner checks that input stays blocked, invokes the displayed
 `/kioku-lisp enable` recovery command, and then verifies admitted input.
 
-CI uses a source-bound selected plan. GitHub resolves the latest official DSH
-SHA for every run and selects full compatibility coverage, including prose-only
-changes. Depot retains its Linux-only coverage. Resolution failure fails the run.
-Local diff-only selection can use representative coverage: eight jobs and four
-reports for application changes, with one additional browser job for UI changes.
-Host/platform boundaries add the affected CPU/OS checks. Dependency, exports,
-package, build, test or verification changes, releases and manual runs select
-complete coverage. Unknown paths, unavailable/empty diffs, renames and deletions
-also select full.
+Pushes and pull requests select coverage from the changed paths. Prose-only changes
+run the selection and aggregate jobs. Known application changes run eight jobs,
+with a ninth browser job for UI changes. Host changes also select the affected
+CPU and OS. Shared dependencies, package or verification changes, ambiguous
+diffs and unknown paths select full coverage. Scheduled, manual and release runs
+exercise both GitHub platforms. Depot uses Linux x64.
 
-Full GitHub mode has 25 jobs and 19 required verification reports. It retains all
-Main partitions, both semantic platforms, macOS runtime and browser coverage.
-Each OS has five Lisp partitions: the two existing native shards now run in
-independent jobs, while the test inventory remains unchanged. Lisp still tests
-`macos-latest`; source and packed Skills remain separate. Official DSH is built
-once per OS/architecture and shared with consumers after identity and hash checks.
+Full GitHub CI runs 21 jobs with 15 verification reports. Each OS runs both Lisp
+native shards and the source and packed Skill checks. The semantic checks share
+the Linux unit job and the macOS runtime job. Official DSH is built once per
+selected OS and architecture.
 Consumers install their own frozen dependencies before restoring compiled outputs.
 Required selected jobs cannot be missing, skipped, failed or cancelled.
 Unselected jobs remain explicitly unselected, never reported as executed tests.

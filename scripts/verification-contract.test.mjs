@@ -334,7 +334,6 @@ test('CI-only profile preserves all main checks through Linux ownership and leav
 
 test('CI workflow schedules the explicit selected plan and retains blocking full coverage', async () => {
   const {requiredJobs}=await import('./verify-ci-results.mjs');
-  const {createCiPlan}=await import('./ci-plan.mjs');
   const actual=JSON.parse(readFileSync(new URL('./verification.json',import.meta.url)));
   const text=readFileSync(new URL('../.github/workflows/ci.yml',import.meta.url),'utf8');
   const workflow=createRequire(import.meta.url)('yaml').parse(text),jobs=workflow.jobs;
@@ -384,8 +383,6 @@ test('CI workflow schedules the explicit selected plan and retains blocking full
   const cli=actual.checks.find(c=>c.id==='dsh-cli-profile');assert.equal(cli.argv[1],'scripts/verify-cli-profile.mjs');assert.equal(cli.argv.at(-1),'source');
   assert.deepEqual(cli.completionEvidence,{profile:'dsh-cli',interactive:true,cliVersion:'0.14.11',sourceEntry:true});
   assert.ok(actual.checks.find(c=>c.id==='verification-contract').profiles.includes('semantic'));
-  const complete=createCiPlan(actual,{full:true},{});assert.equal(complete.jobCount,25);assert.equal(complete.lanes.length,19);
-  const ordinary=createCiPlan(actual,{available:true,changes:[{status:'M',path:'src/dsh/task-state.ts'}]},{});assert.equal(ordinary.jobCount,8);assert.equal(ordinary.lanes.length,4);
   const aggregate=jobs.verify;assert.deepEqual(aggregate.needs,requiredJobs);assert.equal(aggregate.if,'always()');
   const gate=aggregate.steps.find(s=>s.run?.includes('scripts/verify-ci-results.mjs'));assert.equal(gate.env.NEEDS_JSON,'${{ toJSON(needs) }}');assert.ok(gate.run.includes('--ci-plan'));
   assert.ok(aggregate.steps.some(s=>s.with?.pattern==='verification-ci-*'));assert.ok(aggregate.steps.some(s=>s.run?.includes('merge-micro-judge-artifacts.mjs')&&s.run.includes('--ci-plan')));
