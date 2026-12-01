@@ -293,8 +293,9 @@ async function createAndSmokeTestTarball() {
   try {
     const { pinnedRuntimePath } = await import(pathToFileURL(join(extractedRoot, 'dist/dsh/inherited-descriptor.js')).href)
     const engine = pinnedRuntimePath(guardrail.binaryFd, 3)
-    const protocol = pinnedRuntimePath(guardrail.protocolFd, 4)
-    const invoke=args=>spawnSync(engine,args,{cwd:extractRoot,env:{PATH:'',HOME:work},timeout:10_000,encoding:'utf8',stdio:['ignore','pipe','pipe',guardrail.binaryFd,guardrail.protocolFd]})
+    const protocol = join(work, 'coding-routine.lisp')
+    guardrail.writeProtocolSnapshot(protocol)
+    const invoke=args=>spawnSync(engine,args,{cwd:extractRoot,env:{PATH:'',HOME:work},timeout:10_000,encoding:'utf8',stdio:['ignore','pipe','pipe',guardrail.binaryFd]})
     const native = invoke(['--version'])
     if (native.status!==0 || native.stdout.trim() !== `kiokuko-guardrail ${guardrail.version}`) throw new Error(`Packed guardrail version mismatch: ${native.stderr}`)
     const validation=invoke(['validate',protocol])
