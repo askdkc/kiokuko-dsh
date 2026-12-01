@@ -55,7 +55,14 @@ test('protected launch pins relocated host Node without trusting adjacent execut
       try {
         const pinned=await sandboxLaunch(layout,process.execPath,[],'fixture',true,'.',descriptor.fd);
         assert.deepEqual(pinned.inherited,[{parentFd:descriptor.fd,childFd:7}]);
-        assert.equal(pinned.args.at(-1),process.platform==='linux'?'/proc/self/fd/7':'/dev/fd/7');
+        if(process.platform==='linux'){
+          assert.equal(pinned.args.at(-1),'/kiokuko-lisp');
+          const bind=pinned.args.indexOf('--ro-bind-data');
+          assert.deepEqual(pinned.args.slice(bind,bind+3),['--ro-bind-data','7','/kiokuko-lisp']);
+        }else{
+          const stat=await descriptor.stat({bigint:true});
+          assert.equal(pinned.args.at(-1),'/.vol/'+stat.dev+'/'+stat.ino);
+        }
       } finally {await descriptor.close()}
       console.log('relocated-host-only');
     `

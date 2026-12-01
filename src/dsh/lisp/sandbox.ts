@@ -5,7 +5,7 @@ import { basename, delimiter, dirname, isAbsolute, join } from 'node:path'
 import { fail } from './contracts.js'
 import { networkFilter } from './seccomp.js'
 import { checkedDirectory } from './files.js'
-import { inheritedDescriptorPath } from '../inherited-descriptor.js'
+import { pinnedRuntimePath } from '../inherited-descriptor.js'
 
 export interface SandboxLayout { base: string; scratch: string; inputs: string; cache: string; library: string; compiled?: string; runtimeExecutable?: string; runtimeDescriptor?: FileHandle; workspace?: string; protected?: boolean }
 export interface Launch { command: string; args: string[]; env: NodeJS.ProcessEnv; cwd: string; seccompPath?: string; group?: boolean; namespaceInfo?: boolean; namespaceStartFd?: number; inherited?: { parentFd: number; childFd: number }[] }
@@ -34,7 +34,7 @@ export async function sandboxLaunch(layout: SandboxLayout, program: string, args
   // and CI tool-cache installs. A caller-controlled PATH cannot replace it.
   const hostNode = await realpath(process.execPath)
   const inherited = executableDescriptor === undefined ? undefined : [{ parentFd: executableDescriptor, childFd: 7 }]
-  const binary = inherited ? inheritedDescriptorPath(inherited[0]!.childFd) : await executable(program === 'node' ? hostNode : program)
+  const binary = inherited ? (process.platform === 'linux' ? '/kiokuko-lisp' : pinnedRuntimePath(inherited[0]!.parentFd, inherited[0]!.childFd)) : await executable(program === 'node' ? hostNode : program)
   const cwd = (await checkedDirectory(layout.scratch, directory)).path
   if (!inherited && !protocol && binary !== hostNode && !['/usr/', '/bin/', '/opt/homebrew/Cellar/', '/opt/homebrew/bin/'].some(root => binary.startsWith(root))) fail('EXECUTABLE_SCOPE', '実行ファイルは OS またはインストール済みランタイムの場所から指定してください。')
   const env: Record<string, string> = { PATH: [...new Set([dirname(hostNode), ...systemPaths])].join(':'), HOME: layout.scratch, TMPDIR: layout.scratch, LANG: 'C.UTF-8',
@@ -71,7 +71,7 @@ export async function sandboxLaunch(layout: SandboxLayout, program: string, args
     }
     const namespaceStartFd = 6
     return { command: await executable('bwrap'), args: ['--unshare-all', '--die-with-parent', '--new-session', '--info-fd', '5', '--block-fd', String(namespaceStartFd), '--clearenv', ...Object.entries(env).flatMap(([k,v]) => ['--setenv', k, v]),
-      ...binds, '--proc', '/proc', '--dev', '/dev', '--bind', layout.scratch, layout.scratch, '--bind', layout.cache, layout.cache,
+      ...binds, ...(inherited ? ['--perms','0555','--ro-bind-data',String(inherited[0]!.childFd),binary] : []), '--proc', '/proc', '--dev', '/dev', '--bind', layout.scratch, layout.scratch, '--bind', layout.cache, layout.cache,
       '--seccomp', '4', '--chdir', cwd, '--', binary, ...args], env, cwd, seccompPath, namespaceInfo: true, namespaceStartFd, ...(inherited ? { inherited } : {}) }
   }
   return fail('UNSUPPORTED_OS', 'Common Lisp は macOS と Linux で利用できます。')

@@ -1,5 +1,5 @@
 import { spawn } from 'node:child_process'
-import { constants, closeSync, fstatSync, openSync, readSync, mkdtempSync, mkdirSync, rmSync } from 'node:fs'
+import { constants, closeSync, fstatSync, openSync, readSync, mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs'
 import { mkdtemp, writeFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url'
 import { openGuardrail } from '../../../scripts/guardrail-artifacts.mjs'
 import { canonicalContentHash } from '../../serialization/validate.js'
 import { observeProcessResult, type HostProcessResult } from '../execution-result.js'
-import { inheritedDescriptorPath } from '../inherited-descriptor.js'
+import { pinnedRuntimePath } from '../inherited-descriptor.js'
 import { registerStructuredObservation, markUncertainProtocolResult, sha } from './evidence.js'
 import { PROTOCOL_ISSUER, type ProtocolObservation, type ProtocolReceipt, type ProtocolState } from './contracts.js'
 const environmentTemplate = {PATH:'<host-node-directory>:/usr/local/bin:/usr/bin:/bin',LANG:'C.UTF-8',TZ:'UTC',HOME:'<fresh-private>/home',TMPDIR:'<fresh-private>/tmp',XDG_CONFIG_HOME:'<fresh-private>/config',XDG_CACHE_HOME:'<fresh-private>/cache'}
@@ -20,7 +20,7 @@ function openRuntimeFile(file: string, maximum: number, executable = false) {
     const bytes=Buffer.alloc(stat.size);let offset=0
     while(offset<bytes.length){const count=readSync(fd,bytes,offset,bytes.length-offset,offset);if(!count)break;offset+=count}
     if(offset!==stat.size)throw Error(`Protocol runtime file changed while reading: ${file}`)
-    return {fd,digest:sha(bytes)}
+    return {fd,digest:sha(bytes),bytes:executable ? undefined : bytes}
   } catch(error){closeSync(fd);throw error}
 }
 function openProtocolRuntime() {
@@ -31,23 +31,24 @@ function openProtocolRuntime() {
   try {
     const runnerFile=openRuntimeFile(runner,256*1024);opened.push(runnerFile)
     const supervisorFile=openRuntimeFile(supervisor,256*1024);opened.push(supervisorFile)
+    const identityFile=openRuntimeFile(path.join(packageRoot,'lisp/process-identity.mjs'),256*1024);opened.push(identityFile)
     const nodeFile=openRuntimeFile(process.execPath,256*1024*1024,true);opened.push(nodeFile)
-    const runtimeDigest = canonicalContentHash({supervisor:supervisorFile.digest,node:nodeFile.digest,version:process.version,platform:process.platform,arch:process.arch,engine:engine.engineDigest,protocol:engine.protocolFileDigest,runner:runnerFile.digest,environment:environmentTemplate})
+    const runtimeDigest = canonicalContentHash({supervisor:supervisorFile.digest,processIdentity:identityFile.digest,node:nodeFile.digest,version:process.version,platform:process.platform,arch:process.arch,engine:engine.engineDigest,protocol:engine.protocolFileDigest,runner:runnerFile.digest,environment:environmentTemplate})
     let closed=false
-    return {...engine,runner,supervisor,runtimeDigest,descriptors:{engine:engine.binaryFd,protocol:engine.protocolFd,runner:runnerFile.fd,supervisor:supervisorFile.fd,node:nodeFile.fd},close(){if(closed)return;closed=true;engine.close();for(const file of opened)closeSync(file.fd)}}
+    return {...engine,runner,supervisor,runtimeDigest,scripts:{runner:runnerFile.bytes!,supervisor:supervisorFile.bytes!,identity:identityFile.bytes!},descriptors:{engine:engine.binaryFd,protocol:engine.protocolFd,runner:runnerFile.fd,supervisor:supervisorFile.fd,node:nodeFile.fd},close(){if(closed)return;closed=true;engine.close();for(const file of opened)closeSync(file.fd)}}
   } catch(error){for(const file of opened)closeSync(file.fd);engine.close();throw error}
 }
 export function protocolRuntime() {
   const runtime=openProtocolRuntime()
   try {
-    const {descriptors:_descriptors,close:_close,binaryFd:_binaryFd,protocolFd:_protocolFd,...identity}=runtime
+    const {scripts:_scripts,descriptors:_descriptors,close:_close,binaryFd:_binaryFd,protocolFd:_protocolFd,...identity}=runtime
     return identity
   } finally {runtime.close()}
 }
 function runEngine(runtime:ReturnType<typeof openProtocolRuntime>,args:string[],options:{cwd:string;env:NodeJS.ProcessEnv;timeout:number;maxBuffer:number;signal?:AbortSignal}) {
   return new Promise<{stdout:string}>((resolve,reject)=>{
     let stdout=Buffer.alloc(0),stderr=Buffer.alloc(0),failure:Error|undefined,settled=false
-    const child=spawn(inheritedDescriptorPath(3),args,{cwd:options.cwd,env:options.env,windowsHide:true,...(options.signal?{signal:options.signal}:{}),stdio:['ignore','pipe','pipe',runtime.descriptors.engine,runtime.descriptors.protocol]})
+    const child=spawn(pinnedRuntimePath(runtime.descriptors.engine,3),args,{cwd:options.cwd,env:options.env,windowsHide:true,...(options.signal?{signal:options.signal}:{}),stdio:['ignore','pipe','pipe',runtime.descriptors.engine,runtime.descriptors.protocol]})
     const stop=(error:Error)=>{failure??=error;child.kill('SIGKILL')}
     const timer=setTimeout(()=>stop(Error('Protocol engine timed out')),options.timeout)
     const collect=(target:'stdout'|'stderr',chunk:Buffer)=>{
@@ -98,7 +99,7 @@ export async function checkProtocol(state: ProtocolState, receipt: ProtocolRecei
     try {
       const evidence=path.join(directory,'evidence.lisp');await writeFile(evidence,captured,{mode:0o600})
       const options={cwd:directory,env:{LANG:'C.UTF-8'},timeout:10_000,maxBuffer:16_384,...(signal?{signal}:{})}
-      const protocol=inheritedDescriptorPath(4)
+      const protocol=pinnedRuntimePath(runtime.descriptors.protocol,4)
       const validation=flat((await runEngine(runtime,['validate',protocol],options)).stdout,'protocol')
       let output:string,exit=0
       try{output=(await runEngine(runtime,['check',protocol,phase,evidence],options)).stdout}
@@ -123,10 +124,17 @@ export function runProtocolTests(state: ProtocolState, operationId: string, sign
     for(const key of ['HOME','TMPDIR','XDG_CONFIG_HOME','XDG_CACHE_HOME'] as const)mkdirSync(env[key],{mode:0o700})
     const environmentDigest=canonicalContentHash(env)
     const input={files:state.recipe.testPaths.map(file=>path.join(state.lease.repositoryRoot,file)),operationId,runtimeDigest:runtime.runtimeDigest,environmentDigest,timeoutMs}
-    const node=inheritedDescriptorPath(5),runner=inheritedDescriptorPath(7)
-    const launch={command:node,args:[runner,JSON.stringify(input)],cwd:state.cwd,group:process.platform!=='win32',protocol:true,report:true,inheritedFds:[5,7]}
+    const node=pinnedRuntimePath(runtime.descriptors.node,5)
+    const runner=path.join(directory,'node-runner.mjs')
+    const supervisor=path.join(directory,'supervisor.mjs')
+    const launch={command:node,args:[runner,JSON.stringify(input)],cwd:state.cwd,group:process.platform!=='win32',protocol:true,report:true,inheritedFds:[5]}
     let spawned:ReturnType<typeof spawn>|undefined,launchError=''
-    try { authorizeLaunch(()=>{spawned=spawn(node,[inheritedDescriptorPath(6),JSON.stringify(launch)],{cwd:state.cwd,env,stdio:['pipe','pipe','pipe','pipe','pipe',runtime.descriptors.node,runtime.descriptors.supervisor,runtime.descriptors.runner]});return spawned}) }
+    try {
+      // Give the ESM loader named modules and preserve the verified relative import.
+      writeFileSync(runner,runtime.scripts.runner,{flag:'wx',mode:0o400})
+      writeFileSync(supervisor,runtime.scripts.supervisor,{flag:'wx',mode:0o400})
+      writeFileSync(path.join(directory,'process-identity.mjs'),runtime.scripts.identity,{flag:'wx',mode:0o400})
+      authorizeLaunch(()=>{spawned=spawn(node,[supervisor,JSON.stringify(launch)],{cwd:state.cwd,env,stdio:['pipe','pipe','pipe','pipe','pipe',runtime.descriptors.node]});return spawned}) }
     catch(error){
       if(!spawned){rmSync(directory,{recursive:true,force:true});throw error}
       launchError=`Protocol launch transaction outcome is uncertain: ${String(error)}`
