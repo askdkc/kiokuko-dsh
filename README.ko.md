@@ -242,6 +242,16 @@ LAYA_MODEL="$HOME/.local/share/laya-coreml/multilingual" start-laya
 
 ### 의미 기반 압축
 
+`~/.dsh/profiles/web/cordis.patch.yml`에서 사용 중인 Web 프리셋의 `compaction-basic` → `config`에 다음 정책을 추가하세요. 기존 `modelPolicies` 목록이 있으면 끝에 항목을 추가하고 공급자와 모델 ID는 DSH에 등록한 값으로 바꾸세요.
+
+```yaml
+modelPolicies:
+  - provider: local-provider
+    model: local-model
+    headroomTokens: 4096
+    maxTokens: 8192
+```
+
 ObservationPack(`observationPack: { mode: auto }`)은 성공한 대형 기본 도구 결과를 모델 호출 두 번 동안 유지한 후, 발췌문과 `observation_read` 핸들로 대체합니다. [의미 기반 압축](docs/semantic-compaction.md)은 TODO 완료 경계에서 평가하고 일반, Lisp 모드에서 기본 자동 압축에 앞서 오래된 도구 결과를 선택적으로 줄입니다. 기본값은 `semanticCompaction: { mode: auto, preemptive: true, budgetMs: 5000 }`이며, 준비된 타입 기반 판정 백엔드와 지원되는 기본 서비스가 필요합니다. `/kioku-decisions status`로 활성화 상태와 최근 결과를 확인하세요. 완전한 행의 발췌에 원문이 전혀 남지 않는 결과는 pack하지 않고 전체를 유지합니다. 기존 v1 pack과 핸들은 계속 읽고 복원할 수 있습니다.
 
 Laya 압축의 별도 기본값은 `typedDecisions.laya-coreml.compaction.mode: off`입니다. 명시적인 `shadow`는 기록을 변경하지 않고 평가하며, `auto`는 여전히 `experimental_not_qualified` 상태입니다. 이 설정은 ObservationPack과 기본 요약의 기존 동작을 유지합니다. Akinator는 검증된 debug/research/writing 범위만 사용하며, 선택적 Skill 선택은 설명이 완전한 후보를 최대 네 개 사용하고 모델이 추가로 고르는 Skill은 최대 한 개입니다. [Laya 설정 및 평가](docs/semantic-compaction.md#local-laya)를 참고하세요.

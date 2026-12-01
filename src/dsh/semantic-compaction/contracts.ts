@@ -39,7 +39,7 @@ export interface CompactionSession {
   header: { version: number; cwd: string; parentSession?: string; origin?: string; delegationDepth?: number }
   surface: { nodes: readonly number[] }
   eventAt(seq: number): SurfaceEvent | undefined
-  requestHeader(): { config: { provider: string; model: string }; [key: string]: unknown } | undefined
+  requestHeader(): { config: { provider: string; model: string; maxTokens?: number }; [key: string]: unknown } | undefined
   append(type: string, data: unknown, options?: unknown): SurfaceEvent
 }
 export interface CompactionAgent {

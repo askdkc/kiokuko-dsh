@@ -241,6 +241,16 @@ LAYA_MODEL="$HOME/.local/share/laya-coreml/multilingual" start-laya
 
 ### 语义压缩
 
+在 `~/.dsh/profiles/web/cordis.patch.yml` 中，找到当前 Web 预设下的 `compaction-basic` → `config`，添加以下本地模型策略。如果已有 `modelPolicies` 列表，请在末尾追加一项，并将示例 ID 换成 DSH 中注册的提供商和模型 ID。
+
+```yaml
+modelPolicies:
+  - provider: local-provider
+    model: local-model
+    headroomTokens: 4096
+    maxTokens: 8192
+```
+
 ObservationPack（`observationPack: { mode: auto }`）会将大型、成功的原生工具结果保留供模型调用两次，然后替换为摘录和 `observation_read` 句柄。[语义压缩](docs/semantic-compaction.md)会在 TODO 完成边界进行评估，并在普通和 Lisp 模式中，先于原生自动压缩选择性地缩短旧工具结果。默认值为 `semanticCompaction: { mode: auto, preemptive: true, budgetMs: 5000 }`，需要已就绪的类型化判定后端及受支持的原生服务。使用 `/kioku-decisions status` 查看启用状态和最近结果。若完整行摘录无法保留任何原文，则保留全文而不进行 pack。现有 v1 pack 和句柄仍可读取和恢复。
 
 Laya 压缩另有独立配置，默认值为 `typedDecisions.laya-coreml.compaction.mode: off`。显式选择 `shadow` 会评估但不改变历史；`auto` 仍处于 `experimental_not_qualified` 状态。此开关保留 ObservationPack 和原生摘要的现有行为。Akinator 仅使用经过验证的 debug/research/writing 范围；可选 Skill 选择最多使用四个信息完整的候选，并由模型最多追加选择一个。请参阅[Laya 设置与评估](docs/semantic-compaction.md#local-laya)。

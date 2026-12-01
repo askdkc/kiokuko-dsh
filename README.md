@@ -266,6 +266,16 @@ are optional; `memoryReuse.mode: off` disables this additional selection.
 
 ### Semantic compaction
 
+In `~/.dsh/profiles/web/cordis.patch.yml`, add this policy under the active Web preset’s `compaction-basic` → `config`, keeping any existing `modelPolicies` entries. Replace the example IDs with the provider and model IDs registered in DSH.
+
+```yaml
+modelPolicies:
+  - provider: local-provider
+    model: local-model
+    headroomTokens: 4096
+    maxTokens: 8192
+```
+
 ObservationPack (`observationPack: { mode: auto }`) preserves large successful native tool results for two model calls, then replaces them with excerpts and an `observation_read` handle. [Semantic compaction](docs/semantic-compaction.md) evaluates TODO completion boundaries and selectively shortens old tool results before native automatic compaction in normal and Lisp modes. It defaults to `semanticCompaction: { mode: auto, preemptive: true, budgetMs: 5000 }` and requires a ready typed-decision backend and supported native services. Inspect activation and the last outcome with `/kioku-decisions status`. Results whose complete-line excerpt would contain no source text are retained in full instead of being packed. Existing v1 packs and handles remain readable and restorable.
 
 Laya compaction separately defaults to `typedDecisions.laya-coreml.compaction.mode: off`. Explicit `shadow` evaluates without changing history; `auto` remains `experimental_not_qualified`. This switch preserves ObservationPack and native summaries. Akinator uses only the verified debug/research/writing range, and optional Skill selection uses up to four complete candidates with at most one model-selected addition. See [Laya settings and evaluation](docs/semantic-compaction.md#local-laya).

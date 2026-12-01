@@ -338,6 +338,7 @@ test('harness records the output limit and never dispatches a tool from a capped
     await agent.whenIdle()
     const events = agent.session.snapshotEvents()
     assert.equal(events.filter(event => event.type === 'turn/end').at(-1)?.data.reason.kind, 'max-tokens')
+    assert.equal(events.filter(event => event.type === 'step/start').length, 1, 'a truncated tool call must not become a prose continuation')
     assert.equal(events.some(event => event.type === 'tool/call'), false)
     assert.equal(calls, 0)
     assert.deepEqual(agent.session.deriveMessages().at(-1)?.content, [{ type: 'text', text: 'Partial answer.' }])
@@ -963,3 +964,71 @@ test('same-tick disposal rejects new input and never calls provider',async()=>{
     assert.equal(agent.session.snapshotEvents().filter(e=>e.type==='turn/end').at(-1)?.data.reason.kind,'aborted')
   } finally {await f.close()}
 })
+
+test('a capped answer continues in the same turn after native pressure compaction', async () => {
+  const f = await fixture(true)
+  const { default: TokenMeter } = await import('@deepseek-ai/dsh-token-meter')
+  const compactionPackage = '@deepseek-ai/dsh-compaction-basic'
+  const { default: BasicCompaction } = await import(compactionPackage)
+  try {
+    await f.ctx.plugin(TokenMeter)
+    await f.ctx.plugin(BasicCompaction, { auto: true, thresholdRatio: 0.05, retainTokens: 1, headroomTokens: 0, maxTokens: 128 })
+    let chunks = 0, summaries = 0
+    f.ctx.on('llm/stream', async function* (request) {
+      const compact = request.purpose === 'compaction'
+      if (compact) {
+        summaries++
+        assert.match(JSON.stringify(request.messages), /wild pear/)
+      } else if (++chunks === 2) {
+        assert.ok(request.messages.some(m => m.role === 'user' && String(m.source?.kind) === 'compact-checkpoint'))
+        assert.match(JSON.stringify(request.messages), /wild pear/)
+        assert.match(JSON.stringify(request.messages.at(-1)), /north grove/)
+        assert.equal(request.messages.at(-1)?.role, 'user')
+        assert.equal((request.messages.at(-1) as any).source.kind, 'plugin:kiokuko-dsh')
+      }
+      const text = compact ? 'Translate the field report. It ends with a wild pear.' :
+        chunks === 1 ? 'In the north grove' : ' stood a wild pear.'
+      yield { type: 'block-start', index: 0, blockType: 'text' }
+      yield { type: 'text-delta', index: 0, text }
+      yield { type: 'block-end', index: 0, block: { type: 'text', text } }
+      yield { type: 'finish', reason: { kind: !compact && chunks === 1 ? 'max-tokens' : 'stop' } }
+    })
+    const { agent } = await f.ctx.agents.create({ sessionId: SessionId('continue-after-compaction') })
+    agent.followup(stopRaceMessage('Translate the report. ' + 'field observation '.repeat(1200) + 'wild pear'))
+    await agent.whenIdle()
+    const events = agent.session.snapshotEvents()
+    assert.equal(chunks, 2)
+    assert.equal(summaries, 1)
+    assert.deepEqual(events.filter(e => e.type === 'turn/end').map(e => e.data.reason.kind), ['completed'])
+    assert.equal(events.filter(e => e.type === 'user/message' && e.data.source.kind === 'user').length, 1)
+    assert.deepEqual(events.filter(e => e.type === 'assistant/message').flatMap(e => e.data.message.content), [
+      { type: 'text', text: 'In the north grove' }, { type: 'text', text: ' stood a wild pear.' },
+    ])
+  } finally { await f.close() }
+})
+
+for (const scenario of ['no progress', 'limit', 'stop'] as const) {
+  test(`automatic output continuation terminates on ${scenario}`, async () => {
+    const f = await fixture(true)
+    try {
+      let calls = 0
+      f.ctx.on('agent/pre-step', (event, next) => {
+        if (scenario === 'stop' && event.step === 2) event.agent.cancel({ kind: 'user' })
+        return next()
+      })
+      f.ctx.on('llm/stream', async function* () {
+        calls++
+        assert.ok(calls <= 4)
+        yield { type: 'block-start', index: 0, blockType: 'text' }
+        yield { type: 'block-end', index: 0, block: { type: 'text', text: scenario === 'limit' ? 'Part ' + calls : 'Same partial.' } }
+        yield { type: 'finish', reason: { kind: 'max-tokens' } }
+      })
+      const { agent } = await f.ctx.agents.create({ sessionId: SessionId('bounded-output-' + scenario.replace(' ', '-')) })
+      agent.followup(stopRaceMessage('Write a long answer.'))
+      await agent.whenIdle()
+      assert.equal(calls, scenario === 'stop' ? 1 : scenario === 'limit' ? 4 : 2)
+      assert.equal(agent.session.snapshotEvents().filter(e => e.type === 'turn/end').at(-1)?.data.reason.kind,
+        scenario === 'stop' ? 'aborted' : 'max-tokens')
+    } finally { await f.close() }
+  })
+}

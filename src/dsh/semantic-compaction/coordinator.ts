@@ -251,9 +251,14 @@ export class SemanticCompactionCoordinator {
       const override = native.modelPolicies?.find((entry: any) => entry.provider === route.provider && entry.model === route.model)
       const ratio = override?.thresholdRatio ?? native.thresholdRatio
       const capacity = model?.context?.contextWindow
-      const threshold = Math.floor(capacity * ratio)
-      const retain = override?.retainTokens ?? (override?.retainRatio !== undefined ? Math.floor(capacity * override.retainRatio) : native.retainTokens ?? Math.floor(capacity * native.retainRatio))
-      if (!Number.isSafeInteger(capacity) || capacity <= 0 || !Number.isFinite(ratio) || ratio <= 0 || ratio > 1 || !Number.isSafeInteger(retain) || retain >= threshold) throw new CompactionFallback('unsupported_native_policy')
+      const output = route.maxTokens ?? model?.defaultMaxTokens ?? 0
+      const headroom = override?.headroomTokens ?? native.headroomTokens ?? 0
+      const messageBudget = capacity - output
+      const threshold = Math.floor(Math.min(capacity * ratio, messageBudget - headroom))
+      const retain = override?.retainTokens ?? (override?.retainRatio !== undefined ? Math.floor(messageBudget * override.retainRatio) : native.retainTokens ?? Math.floor(messageBudget * native.retainRatio))
+      if (!Number.isSafeInteger(capacity) || capacity <= 0 || !Number.isFinite(ratio) || ratio <= 0 || ratio > 1
+        || !Number.isSafeInteger(headroom) || headroom < 0 || !Number.isSafeInteger(output) || output < 0
+        || !Number.isSafeInteger(retain) || retain < 0 || retain >= threshold) throw new CompactionFallback('unsupported_native_policy')
       const preemptive = !!boundary && this.decisions.semanticCompaction.preemptive
       trigger = preemptive ? 'todo_boundary' : 'pressure'
       if (beforeTokens < threshold && !preemptive) { report('skipped', 'low_pressure'); return }

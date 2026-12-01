@@ -263,6 +263,16 @@ Global記憶の自動生成は停止しています。実行時の適用・検�
 
 ### 過去のツール出力の短縮
 
+`~/.dsh/profiles/web/cordis.patch.yml` で、使用中の Web プリセットの `compaction-basic` → `config` に次の設定を追加します。既存の `modelPolicies` があれば末尾に項目を加え、`provider` と `model` は DSH の登録名に置き換えてください。
+
+```yaml
+modelPolicies:
+  - provider: local-provider
+    model: local-model
+    headroomTokens: 4096
+    maxTokens: 8192
+```
+
 ObservationPack（既定値 `observationPack: { mode: auto }`）は、大きな正常終了のツール結果をモデルへ2回提示した後、抜粋と `observation_read` で原文を取得できる参照に置き換えます。[Semantic compaction](docs/semantic-compaction.md) は、TODOの完了境界でも前倒し判定を行い、通常・Lisp モードで、DSH の自動圧縮前に古いツール出力を選んで短縮します。既定値は `semanticCompaction: { mode: auto, preemptive: true, budgetMs: 5000 }` です。利用可能と確認された型付き判定バックエンドと、対応するネイティブサービスが必要です。`/kioku-decisions status` で有効状態と直近の結果を確認できます。 完全行の抜粋に元本文を一文字も残せない結果は、packせず全文を保持します。既存のv1 packとhandleは引き続き読み込み・復元できます。
 
 Layaの圧縮には独立した設定があり、`typedDecisions.laya-coreml.compaction.mode: off` が既定です。明示的な `shadow` は履歴を変えずに評価し、`auto` は `experimental_not_qualified` として停止します。ObservationPackとnative summaryは既存設定を維持します。Akinatorは検証済みのdebug／research／writingだけを自動判定し、任意Skillは完全な説明を持つ最大4候補から最大1個を選びます。[Layaの設定と評価](docs/semantic-compaction.md#local-laya)を参照してください。

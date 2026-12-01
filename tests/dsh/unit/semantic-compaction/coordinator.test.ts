@@ -170,3 +170,17 @@ test('changed classifier configuration cannot reuse a persisted decision binding
   await next.step(); assert.equal(status(next).outcome, 'shortened'); assert.equal(configs.size, 2)
   next.coordinator.stop()
 })
+
+test('semantic compaction sees the same output reservation and per-model headroom as native pressure', async () => {
+  const f = fixture()
+  try {
+    const cost = f.meter.measure().totalTokens
+    const window = 12000, reservedOutput = 2000
+    f.services.llm.resolveModelInfo = async () => ({ context: { contextWindow: window }, defaultMaxTokens: 500 })
+    f.session.requestHeader = () => ({ config: { provider: 'mock', model: 'mock', maxTokens: reservedOutput } })
+    f.services.compaction.config.headroomTokens = 0
+    f.services.compaction.config.modelPolicies = [{ provider: 'mock', model: 'mock', headroomTokens: window - reservedOutput - cost }]
+    await f.step()
+    assert.equal(status(f).outcome, 'shortened')
+  } finally { f.coordinator.stop(); await f.coordinator.drain() }
+})

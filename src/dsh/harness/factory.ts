@@ -29,7 +29,8 @@ export interface HarnessOptions extends AgentOptions {
   /** Optional per-turn limit. Omission lets ordinary work continue until completion or cancellation. */
   maxSteps?: number
 }
-type ModelStepResult = 'continue' | 'completed' | 'max-tokens'
+type ModelStepResult = 'continue' | 'completed' | 'max-tokens' | { partialAnswer: string }
+const MAX_OUTPUT_CONTINUATIONS = 3
 
 /** Durable turn-failure facts under the current DSH contract: a caught
  * `LlmError` keeps its provider failure verbatim; anything else is flattened
@@ -186,6 +187,8 @@ export class KiokukoHarnessAgent implements Agent {
       try {
         signal.throwIfAborted()
         let first=true, again=true
+        const continuedAnswers = new Set<string>()
+        let continuation: UserMessage | undefined
         while(again&&!this.disposed) {
           signal.throwIfAborted();this.step++
           const ordinary=first?this.inbox.nextTurn.slice(0,1):[]
@@ -238,9 +241,23 @@ export class KiokukoHarnessAgent implements Agent {
           } finally {this.claimedInputs=[]}
           first=false;this.session.append('step/start',{turn:this.turn,step:this.step})
           try {
-            const result=await this.modelStep(decision.messages,signal,assembly,modelSelection,toolSet)
-            if(result==='max-tokens')reason={kind:'max-tokens'}
+            const inputs = continuation && !steering.some(m => m.source.kind === 'user')
+              ? [...decision.messages, continuation] : decision.messages
+            continuation = undefined
+            const result=await this.modelStep(inputs,signal,assembly,modelSelection,toolSet)
             again=result==='continue'
+            if (typeof result === 'object' && continuedAnswers.size < MAX_OUTPUT_CONTINUATIONS
+              && !continuedAnswers.has(result.partialAnswer) && !this.inbox.nextTurn.length
+              && (this.options.maxSteps === undefined || this.step < this.options.maxSteps)) {
+              continuedAnswers.add(result.partialAnswer)
+              continuation = createUserMessage({
+                source: { kind: KIOKUKO_DSH_SOURCE_KIND, form: 'instructions' },
+                content: [{ type: 'text', text: 'The response reached its output limit. Continue the original answer directly from its last visible words, using the retained source. Omit any preamble or repeated passage. Last visible text (quoted): ' + JSON.stringify(result.partialAnswer.slice(-512)) }],
+              })
+              again = true
+            } else if (result === 'max-tokens' || typeof result === 'object') {
+              reason = { kind: 'max-tokens' }
+            }
           }
           finally { this.session.append('step/end',{turn:this.turn,step:this.step}) }
           if(!again&&!this.inbox.nextStep.length){await this.lifecycle.turnStopping({agent:this,turn:this.turn,signal});
@@ -352,7 +369,15 @@ export class KiokukoHarnessAgent implements Agent {
       const event=content.length?this.session.append('assistant/message',{turn:this.turn,step:this.step,message:assembler.message({provider:prepared.config.provider,model:prepared.config.model,...(assembler.replayState?{replayState:assembler.replayState}:{})}),stream,...(assembler.usage?{usage:assembler.usage}:{})},{surfaceOp:'append'}):this.session.append('assistant/attempt',{turn:this.turn,step:this.step,stream})
       settled=true;this.dispatch.emit('agent/assistant-stream',{frame:{type:'end',attemptId,revision,index:count,outcome:{kind:'committed',eventType:event.type as 'assistant/message'|'assistant/attempt',seq:event.seq}}})
       this.audit('model','result')
-      if(finish.kind==='max-tokens')return 'max-tokens'
+      if (finish.kind === 'max-tokens') {
+        // BlockAssembler removes capped tool calls from replay. Even a
+        // partial tool call in the original stream rules out prose recovery.
+        const attemptedTool = stream.some(record => record.type === 'tool-call-chunks'
+          || (record.type === 'chunk' && ((record.chunk.type === 'block-start' && record.chunk.blockType === 'tool-call')
+            || (record.chunk.type === 'block-end' && record.chunk.block.type === 'tool-call'))))
+        const visible = content.flatMap(block => block.type === 'text' ? [block.text] : []).join('')
+        return !attemptedTool && visible.trim() ? { partialAnswer: visible } : 'max-tokens'
+      }
       let concludesTurn=false
       for(const call of calls)concludesTurn=await this.executeTool(call,signal,toolSet,admittedTools)||concludesTurn
       return calls.length>0&&!concludesTurn?'continue':'completed'
