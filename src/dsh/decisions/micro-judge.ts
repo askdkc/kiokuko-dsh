@@ -1,7 +1,8 @@
 import { spawn } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { constants } from 'node:fs'
-import { open, lstat, readFile, type FileHandle } from 'node:fs/promises'
+import { open, lstat, readFile, mkdtemp, rm, writeFile, type FileHandle } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { z } from 'zod'
@@ -56,6 +57,8 @@ export async function runMicroJudge(problem: FiniteDomainProblem, inputId: strin
   if (!['linux-x64','linux-arm64','darwin-arm64'].includes(`${process.platform}-${process.arch}`)) return unavailable('unsupported_platform')
   const root=options.artifactRoot ?? fileURLToPath(new URL('../../../micro-judge/',import.meta.url))
   let executableHandle: FileHandle|undefined
+  let launchDirectory: string|undefined
+  let command = inheritedDescriptorPath(3)
   try {
     const rootStat=await lstat(root);if(!rootStat.isDirectory() || rootStat.isSymbolicLink())return unavailable('artifact_mismatch')
     const manifestFile=join(root,'manifest.json'),ms=await lstat(manifestFile)
@@ -72,19 +75,35 @@ export async function runMicroJudge(problem: FiniteDomainProblem, inputId: strin
     try {
       const stat=await handle.stat();if(!stat.isFile()||stat.size!==entry.bytes || (stat.mode&0o111)===0)return unavailable('artifact_mismatch')
       const digest=createHash('sha256'),buffer=Buffer.allocUnsafe(64*1024);let offset=0
-      for(;;){const read=await handle.read(buffer,0,buffer.length,offset);if(!read.bytesRead)break;offset+=read.bytesRead;digest.update(buffer.subarray(0,read.bytesRead))}
+      const snapshot = process.platform === 'darwin' ? Buffer.alloc(entry.bytes) : undefined
+      for (;;) {
+        const { bytesRead } = await handle.read(buffer, 0, buffer.length, offset)
+        if (!bytesRead) break
+        if (bytesRead > entry.bytes - offset) return unavailable('artifact_mismatch')
+        const chunk = buffer.subarray(0, bytesRead)
+        snapshot?.set(chunk, offset)
+        digest.update(chunk)
+        offset += bytesRead
+      }
       if(offset!==stat.size)return unavailable('artifact_mismatch')
       binaryHash=digest.digest('hex')
       if(binaryHash!==entry.sha256)return unavailable('artifact_mismatch')
+      if (snapshot) {
+        // Darwin's /dev/fd entries cannot be executed. Launch the bytes hashed above
+        // from an exclusively created executable in a private directory.
+        launchDirectory = await mkdtemp(join(tmpdir(), 'kiokuko-micro-judge-'))
+        command = join(launchDirectory, 'kiokuko-micro-judge')
+        await writeFile(command, snapshot, { flag: 'wx', mode: 0o500 })
+      }
       executableHandle=handle;retained=true
     }finally{if(!retained)await handle.close()}
-  }catch{return unavailable('artifact_unavailable')}
+  }catch{if(launchDirectory)await rm(launchDirectory,{recursive:true,force:true});return unavailable('artifact_unavailable')}
   try {
     const deadline=options.timeoutMs ?? 1500
     if(!Number.isSafeInteger(deadline)||deadline<1||deadline>5000)return unavailable('invalid_input')
     const execution=await new Promise<{output?:string;reason?:Extract<MicroJudgeResult,{state:'unavailable'}>['reason']}>(resolve=>{
       let output=Buffer.alloc(0),reason: Extract<MicroJudgeResult,{state:'unavailable'}>['reason']|undefined,done=false
-      const child=spawn(inheritedDescriptorPath(3),[],{stdio:['pipe','pipe','ignore',executableHandle!.fd],env:{},windowsHide:true})
+      const child=spawn(command,[],{stdio:['pipe','pipe','ignore',executableHandle!.fd],env:{},windowsHide:true})
       const stop=(why:typeof reason)=>{reason??=why;child.kill('SIGKILL')}
       const abort=()=>stop('cancelled'),timer=setTimeout(()=>stop('timeout'),deadline)
       signal.addEventListener('abort',abort,{once:true});if(signal.aborted)abort()
@@ -106,5 +125,5 @@ export async function runMicroJudge(problem: FiniteDomainProblem, inputId: strin
         || result.status==='undetermined'&&(!result.truth||result.truth>=result.solutions))return unavailable('malformed_response')
       return {state:'available',binaryHash:binaryHash!,outputDigest:hash(execution.output!),elapsedMs:Math.ceil(performance.now()-started),result}
     }catch{return unavailable('malformed_response')}
-  } finally {await executableHandle.close()}
+  } finally {await executableHandle.close();if(launchDirectory)await rm(launchDirectory,{recursive:true,force:true})}
 }

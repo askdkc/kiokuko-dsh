@@ -134,8 +134,14 @@ test('verified micro-judge descriptor survives a pathname replacement before spa
   t.after(() => rm(root, { recursive: true, force: true }))
   const file = `${process.platform}-${process.arch}/kiokuko-micro-judge`, executable=join(root,file), replacement=join(root,'replacement'),marker=join(root,'replacement-ran')
   await mkdir(join(root, `${process.platform}-${process.arch}`))
-  const response=`let s='';for await(const chunk of process.stdin)s+=chunk;const f=s.trimEnd().split(String.fromCharCode(9));console.log(JSON.stringify({version:'kiokuko-fd-v1',inputId:f[1],inputDigest:f[2],complete:true,status:'entailed',solutions:1,truth:1,nodes:1,work:1,elapsedMicros:1,peakRssBytes:null}))`
-  const originalScript=`#!${process.execPath}\n${response}\n`,replacementScript=`#!${process.execPath}\nrequire('node:fs').writeFileSync(${JSON.stringify(marker)},'ran');${response}\n`
+  // The shell reads the inherited descriptor directly, including after unlink on Linux.
+  const originalScript = [
+    '#!/bin/sh',
+    'IFS="\t" read -r version input_id digest payload || exit 1',
+    `printf '{"version":"%s","inputId":"%s","inputDigest":"%s","complete":true,"status":"entailed","solutions":1,"truth":1,"nodes":1,"work":1,"elapsedMicros":1,"peakRssBytes":null}' "$version" "$input_id" "$digest"`,
+    '',
+  ].join('\n')
+  const replacementScript = `#!/bin/sh\n: > '${marker.replaceAll("'", "'\\''")}'\nexit 1\n`
   await writeFile(executable,originalScript,{mode:0o755});await writeFile(replacement,replacementScript,{mode:0o755})
   await writeFile(join(root,'manifest.json'),JSON.stringify({version:MICRO_JUDGE_VERSION,artifacts:[{file,platform:process.platform,arch:process.arch,bytes:Buffer.byteLength(originalScript),sha256:hash(originalScript),nativeVerified:false}]}))
   const originalSpawn=childProcess.spawn
