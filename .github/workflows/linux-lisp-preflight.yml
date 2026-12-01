@@ -27,3 +27,7 @@ jobs:
         env:
           KIOKUKO_REQUIRE_LISP_RUNTIME: '1'
         run: node --import tsx --test --test-reporter=tap tests/dsh/unit/lisp/sandbox-runtime.test.ts tests/dsh/integration/lisp/task-tools.test.ts
+      - name: Exercise guardrail validation on real Linux and Lisp workers
+        env:
+          KIOKUKO_REQUIRE_LISP_RUNTIME: '1'
+        run: node --import ./tests/dsh/helpers/offline-skill-catalog.mjs --import tsx --test --test-reporter=tap tests/dsh/integration/guardrail-owned.test.ts tests/dsh/integration/guardrail-package.test.ts tests/dsh/integration/lisp/guardrail-boundary.test.ts
