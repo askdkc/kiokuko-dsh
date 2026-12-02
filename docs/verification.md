@@ -19,6 +19,9 @@ Pushes and pull requests select checks from the changed paths. A prose-only diff
 runs selection and the final gate. Known application changes and their ordinary DSH unit or integration tests run representative
 checks, and shared dependencies, test infrastructure or unknown changes select the
 full suite. Scheduled, manual and release runs always select the full suite.
+On GitHub, a `chore(release): vX.Y.Z` push to the default branch runs selection
+and the final gate when the entire push changes only the matching package and
+lockfile version fields. Publishing the release runs all 21 jobs.
 
 Full GitHub CI uses 21 jobs on **Linux x64** and **macOS ARM64**. The 15 verification
 jobs share two native micro-judge builds and two official DSH builds. Each platform

@@ -121,7 +121,7 @@ if (process.argv[1] && pathToFileURL(realpathSync(process.argv[1])).href === imp
       contractDigest: digest(bytes), runtime: process.version, selectionIdentity: selection.identity };
     assert.ok(validateCiEvidence(contract, entries, state, selection), 'Selected CI evidence is incomplete, unsuccessful, stale, or altered');
     console.log(JSON.stringify({ status: 'passed', scope: selection.mode, bundleScope: selection.bundleScope, completionReady: false,
-      reports: entries.length, jobs: selection.jobCount, selectionDigest: selection.digest, notSelected: selection.mode === 'docs'
-        ? ['native and executable checks: prose-only documentation'] : [], ...state }));
+      reports: entries.length, jobs: selection.jobCount, selectionDigest: selection.digest,
+      notSelected: selection.lanes.length ? [] : [`native and executable checks: ${selection.reason}`], ...state }));
   } catch (error) { console.error(error.message); process.exitCode = 1; }
 }

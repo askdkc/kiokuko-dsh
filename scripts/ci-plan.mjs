@@ -28,6 +28,7 @@ export function selectChanges(request) {
   }
   if (request.full) return full('scheduled, manual, release, tag, or explicit complete coverage');
   if (!request.available || !Array.isArray(changes) || !changes.length) return full('diff is unavailable or empty');
+  if (request.releaseVersion) return { mode: 'release-bump', reason: `version-only release commit for v${request.releaseVersion}`, browser: false, platforms: [] };
   let browser = false, application = false;
   const platforms = new Set(['linux-x64']);
   for (const entry of changes) {
@@ -175,6 +176,24 @@ export function nativeSelection(selection, entry) {
     bundleScope: selection.bundleScope, key: `${entry.platform}-${entry.arch}`, binarySha256: entry.sha256, compiler: entry.compiler };
 }
 
+function versionOnlyReleasePush(event, changes, base, git) {
+  if (event.pull_request || !event.repository?.default_branch || event.ref !== `refs/heads/${event.repository.default_branch}`) return;
+  const version = /^chore\(release\): v(\d+\.\d+\.\d+)$/.exec(event.head_commit?.message)?.[1];
+  const manifests = ['package.json', 'package-lock.json'];
+  if (!version || changes.length !== manifests.length ||
+    !manifests.every(file => changes.some(change => change.status === 'M' && change.path === file))) return;
+  if (git(['diff', '--summary', base, 'HEAD'])) return; // Includes file mode changes.
+
+  // Recreate the expected npm version bump from the push base. Any other edit
+  // to the manifests (including a dependency or install script) keeps full CI.
+  const [pkg, lock] = manifests.map(file => JSON.parse(git(['show', `${base}:${file}`])));
+  if (typeof pkg.version !== 'string' || pkg.version === version ||
+    lock.version !== pkg.version || lock.packages?.['']?.version !== pkg.version) return;
+  pkg.version = lock.version = lock.packages[''].version = version;
+  const expected = [pkg, lock];
+  if (manifests.every((file, i) => git(['show', `HEAD:${file}`]) === JSON.stringify(expected[i], null, 2) + '\n')) return version;
+}
+
 export function readChangedFiles(root, event, git = args => execFileSync('git', args, {cwd:root,encoding:'utf8'})) {
   try {
     const base = event.pull_request?.base?.sha ?? event.before;
@@ -187,7 +206,8 @@ export function readChangedFiles(root, event, git = args => execFileSync('git', 
       const status = fields[i++], file = fields[i++]; changes.push({ status, path: file });
       if (/^[RC]/.test(status)) i++;
     }
-    return { available: true, changes, base: ancestor };
+    const releaseVersion = versionOnlyReleasePush(event, changes, ancestor, git);
+    return { available: true, changes, base: ancestor, ...(releaseVersion && {releaseVersion}) };
   } catch { return { available: false, changes: [] }; }
 }
 if (process.argv[1] && pathToFileURL(realpathSync(process.argv[1])).href === import.meta.url) {

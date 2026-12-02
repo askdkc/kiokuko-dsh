@@ -527,7 +527,9 @@ Pushes and pull requests select coverage from the changed paths. Prose-only chan
 run the selection and aggregate jobs. Known application changes run eight jobs,
 with a ninth browser job for UI changes. Host changes also select the affected
 CPU and OS. Shared dependencies, package or verification changes, ambiguous
-diffs and unknown paths select full coverage. Scheduled, manual and release runs
+diffs and unknown paths select full coverage. A GitHub release bump that changes
+only the package and lockfile versions on the default branch runs the selection
+and aggregate jobs. Scheduled, manual and release runs
 exercise both GitHub platforms. Depot uses Linux x64.
 
 Full GitHub CI runs 21 jobs with 15 verification reports. Each OS runs both Lisp
