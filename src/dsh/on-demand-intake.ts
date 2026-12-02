@@ -2,7 +2,7 @@ import { browseToolEffect, codingContinuation } from './coding-workflow/intent.j
 import { programBinding, type DeclaredStep } from './tool-registry.js'
 import { preparationCarrierResult } from './preparation-carrier-result.js'
 import { measureIntakePhase, withIntakeTiming, type IntakePhase } from './intake-timing.js'
-import { REQUEST_SOURCE_TOOL, RequestSourceReadSchema, readRequestSource, requestSourceManifest, bindRequestSourceContext } from './request-sources.js'
+import { REQUEST_SOURCE_TOOL, RequestSourceReadSchema, readRequestSource, requestSourceManifest, requestSourcePreview, bindRequestSourceContext } from './request-sources.js'
 import { revalidateResumedRequest } from './request-resume.js'
 import { isNativeSubagent, parentOnlyTaskToolMessage } from './native-subagent.js'
 import { RepositoryBindingConflict } from '../repository/binding.js'
@@ -2412,7 +2412,7 @@ export class OnDemandIntake {
                 id,
                 revision,
                 digest,
-                text: text.slice(0, 1024),
+                text: requestSourcePreview(text),
                 length: text.length,
                 truncated: text.length > 1024,
                 evidenceRef: `proposal:${canonicalContentHash([id, revision, digest])}`,

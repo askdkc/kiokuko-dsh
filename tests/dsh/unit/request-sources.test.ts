@@ -14,7 +14,8 @@ test('multi-megabyte source pages reconstruct every requirement without replacin
   let offset = 0
   do {
     const page = readRequestSource(context, { id: source.id, digest: source.digest, offset, limit: 16384 })
-    parts.push(page.text)
+    assert.ok(page.text.length <= 16384)
+    parts.push(Buffer.from(page.text, 'utf8').toString('utf8'))
     if (page.nextOffset === null) break
     assert.ok(page.nextOffset > offset)
     offset = page.nextOffset
@@ -35,4 +36,32 @@ test('multi-megabyte source pages reconstruct every requirement without replacin
   assert.throws(() => readRequestSource(context, { id: source.id, digest: source.digest, explicit: true }))
   assert.throws(() => readRequestSource(context, { id: source.id, digest: source.digest, offset: text.length + 1 }), /range/)
   assert.throws(() => readRequestSource(context, { id: source.id, digest: source.digest, limit: 16385 }))
+})
+
+test('pages advance in UTF-16 units without splitting a code point', () => {
+  const task = 'A🔎B'
+  const digest = canonicalContentHash(task)
+  const context = createRequestIntentContext({ task, messageRefs: [{ id: 'human', digest }] })!
+  const read = (offset: number, limit: number) => readRequestSource(context, { id: 'request', digest, offset, limit })
+  const first = read(0, 2)
+  assert.deepEqual([first.text, first.end, first.nextOffset], ['A', 1, 1])
+  const second = read(first.nextOffset!, 1)
+  assert.deepEqual([second.text, second.end, second.nextOffset], ['🔎', 3, 3])
+  const last = read(second.nextOffset!, 1)
+  assert.deepEqual([last.text, last.nextOffset, last.complete], ['B', null, true])
+  assert.throws(() => read(2, 2), /offset/i)
+})
+
+test('manifest and model previews stop before a supplementary character at the cutoff', () => {
+  const prefix = 'a'.repeat(1023)
+  const task = prefix + '𠮷' + 'b'.repeat(16384)
+  const digest = canonicalContentHash(task)
+  const context = createRequestIntentContext({ task, messageRefs: [{ id: 'human', digest }] })!
+  const source = requestSourceManifest(context)[0]!
+  assert.equal(source.preview, prefix)
+  assert.equal(source.digest, digest)
+  const agent = {}
+  bindRequestSourceContext(agent, context)
+  const [pointer] = projectRequestSourceMessages(agent, [task])
+  assert.equal(pointer!.split('\n').at(-1), prefix)
 })

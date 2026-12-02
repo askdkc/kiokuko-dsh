@@ -36,8 +36,8 @@ const preparationValue = (result: any) => {
   const text = resultText(result)
   return JSON.parse(text.slice(text.indexOf('{')))
 }
-const longPlan =
-  '# Parser implementation\nCreate src/parser.ts with an identity function. Preserve all other files. Do not publish.\n' +
+const planPreview = '# Parser implementation\nCreate src/parser.ts with an identity function. Preserve all other files. Do not publish.\n'.padEnd(1023, '.')
+const longPlan = planPreview + '🔎\n' +
   'Reference detail: retain the parser public API; verify the implementation before finishing.\n'.repeat(12000) +
   '\nFinal acceptance: native and PTC must both work. Do not modify dsh-cli.'
 
@@ -358,7 +358,7 @@ if (request.questions[0]?.id.startsWith('task-startup:')) return answerTaskStart
                     section.text.split('advisory only):\n')[1].split('\n')[0],
                   )
                   assert.ok(
-                    bound.proposals.some((p: any) => p.text === plan.slice(0, 1024) && p.length === plan.length && p.truncated === (plan.length > 1024)),
+                    bound.proposals.some((p: any) => p.text === (plan === longPlan ? planPreview : plan) && p.length === plan.length && p.truncated === (plan.length > 1024)),
                     'the reviewed plan remains available by exact source reference without unbounded prompt injection',
                   )
                   const proposal = bound.proposals.find(
