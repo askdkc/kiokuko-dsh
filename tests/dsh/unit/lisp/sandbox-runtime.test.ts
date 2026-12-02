@@ -39,8 +39,6 @@ test('protected launch pins relocated host Node without trusting adjacent execut
       import {open, stat} from 'node:fs/promises';
       import {dirname, join} from 'node:path';
       import {prepareLayout,sandboxLaunch} from ${JSON.stringify(module)};
-      const platform=Object.getOwnPropertyDescriptor(process,'platform');
-      Object.defineProperty(process,'platform',{...platform,value:'darwin'});
       const layout=await prepareLayout(${JSON.stringify(join(base, 'layout'))},${JSON.stringify(base)});
       layout.protected=true;
       const launch=await sandboxLaunch(layout,'node',['--version'],'fixture');

@@ -3,6 +3,7 @@ import test from 'node:test'
 import { fork, execFileSync } from 'node:child_process'
 import { once } from 'node:events'
 import { mkdtemp, mkdir, realpath, readFile, readlink, rm, symlink } from 'node:fs/promises'
+import { trustedExecutablePath } from '../../../../lisp/process-identity.mjs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { openConnection } from '../../../../src/db/connection.js'
@@ -42,7 +43,9 @@ async function sbclPid(runtimePid:number):Promise<number>{
   if(process.platform!=='linux')return runtimePid
   // --info-fd identifies bwrap's namespace init, which reaps the SBCL child.
   // Prove the owned child and namespace instead of treating init as SBCL itself.
-  assert.equal((await readFile(`/proc/${runtimePid}/comm`,'utf8')).trim(),'bwrap')
+  const launcher = trustedExecutablePath('bwrap')
+  assert.ok(launcher, 'expected a trusted system Bubblewrap installation')
+  assert.equal(await readlink(`/proc/${runtimePid}/exe`), launcher)
   const children=(await readFile(`/proc/${runtimePid}/task/${runtimePid}/children`,'utf8')).trim().split(/\s+/).map(Number)
   assert.equal(children.length,1,'one SBCL child belongs to this namespace init')
   const pid=children[0]!
