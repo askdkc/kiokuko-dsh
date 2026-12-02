@@ -1,6 +1,54 @@
-import { readFileSync } from 'node:fs'
+import { accessSync, closeSync, constants, fstatSync, openSync, readFileSync, realpathSync, statSync } from 'node:fs'
 import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
+import { dirname } from 'node:path'
+
+const bubblewrapCandidates = ['/usr/bin/bwrap', '/bin/bwrap', '/usr/local/bin/bwrap']
+
+function rootOwnedPath(path) {
+  for (let directory = dirname(path);;) {
+    const info = statSync(directory)
+    if (!info.isDirectory() || info.uid !== 0 || (info.mode & 0o022) !== 0) return false
+    const parent = dirname(directory)
+    if (parent === directory) return true
+    directory = parent
+  }
+}
+
+function trustedExecutable(info) {
+  return info.isFile() && info.uid === 0 && (info.mode & 0o022) === 0 && (info.mode & 0o111) !== 0
+}
+
+/** Open a fixed system launcher and retain the verified inode through exec. */
+export function openTrustedExecutable(name) {
+  const candidates = process.platform === 'linux' && name === 'bwrap' ? bubblewrapCandidates : []
+  for (const candidate of candidates) {
+    let descriptor
+    try {
+      const path = realpathSync(candidate)
+      if (!rootOwnedPath(candidate) || !rootOwnedPath(path)) continue
+      accessSync(path, constants.X_OK)
+      descriptor = openSync(path, constants.O_RDONLY | constants.O_NOFOLLOW)
+      const opened = fstatSync(descriptor), current = statSync(path)
+      if (!trustedExecutable(opened) || opened.dev !== current.dev || opened.ino !== current.ino) continue
+      const executable = { descriptor, path }
+      descriptor = undefined
+      return executable
+    } catch { /* try the next fixed system path */ }
+    finally {
+      if (descriptor !== undefined) closeSync(descriptor)
+    }
+  }
+  return undefined
+}
+
+/** Resolve only after applying the same ownership and mode checks used at exec. */
+export function trustedExecutablePath(name) {
+  const executable = openTrustedExecutable(name)
+  if (!executable) return undefined
+  closeSync(executable.descriptor)
+  return executable.path
+}
 
 /** OS birth identity, not PID liveness alone. Unavailable identity stays conservative. */
 export function processIdentity(pid) {
