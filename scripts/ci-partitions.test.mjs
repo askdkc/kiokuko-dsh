@@ -290,8 +290,11 @@ test('selected coverage fails safe and retains the complete inventory in full mo
       assert.deepEqual(checks.filter(c=>c.id===check.id),[check],`${key}/${check.id} has one owner`);
   }
   for(const plan of partitionPlans(contract,'ci-main','linux'))assert.deepEqual(lanePlan(contract,full,'main-'+plan.partition).checks,plan.checks);
-  for(const [profile,id,platform]of [['runtime','runtime-darwin-arm64','darwin'],['browser','browser','linux']])
-    for(const check of verificationPlan(contract,profile,platform).checks)assert.deepEqual(lanePlan(contract,full,id).checks.find(c=>c.id===check.id),check);
+  const macChecks = full.lanes.filter(lane => lane.platform === 'darwin')
+    .flatMap(lane => lanePlan(contract, full, lane.id).checks);
+  for (const check of verificationPlan(contract, 'runtime', 'darwin').checks.filter(check => check.id !== 'build'))
+    assert.deepEqual(macChecks.filter(entry => entry.id === check.id), [check]);
+  assert.deepEqual(lanePlan(contract, full, 'browser').checks, verificationPlan(contract, 'browser', 'linux').checks);
   const representative=createCiPlan(contract,request('src/dsh/task-state.ts'),selectionIdentity),core=lanePlan(contract,representative,'core-linux-x64').checks;
   assert.equal(core.filter(c=>c.id==='build').length,1);for(const id of ['ci-native-unit','ci-native-integration-1','ci-native-integration-2'])assert.ok(core.some(c=>c.id===id),id);
   const nativeChecks=representative.lanes.filter(l=>l.id.startsWith('lisp-')).flatMap(l=>lanePlan(contract,representative,l.id).checks);
@@ -310,7 +313,7 @@ test('Depot CI selects one Linux native producer instead of relabeling unsupport
   assert.deepEqual(docs.lanes,[],'prose-only pushes require no runtime builds on Depot');
   assert.throws(()=>createCiPlan(contract,{full:true},{...selectionIdentity,ciPlatform:'darwin-arm64'}),/Only the Linux x64 Depot CI platform is supported/);
 });
-test('a version-only release push defers the matrix to publication', t => {
+test('a version-only release push skips the matrix', t => {
   const repo = mkdtempSync(path.join(tmpdir(), 'ci-release-push-'));
   t.after(() => rmSync(repo, { recursive: true, force: true }));
   const git = (...args) => execFileSync('git', args, { cwd: repo, encoding: 'utf8' }).trim();
@@ -335,7 +338,7 @@ test('a version-only release push defers the matrix to publication', t => {
     createCiPlan(contract, { ...readChangedFiles(repo, event), full }, identity);
   assert.equal(plan(push).jobCount, 2);
   assert.equal(plan(push, true).mode, 'full');
-  assert.equal(plan(push, false, { ...selectionIdentity, ciPlatform: 'linux-x64' }).mode, 'representative');
+  assert.equal(plan(push, false, { ...selectionIdentity, ciPlatform: 'linux-x64' }).jobCount, 2);
   for (const event of [{ ...push, head_commit: { message: 'update package' } },
     { ...push, head_commit: { message: 'chore(release): v0.2.83' } }, { ...push, ref: 'refs/heads/topic' },
     { pull_request: { base: { sha: before } } }]) assert.equal(plan(event).mode, 'full');

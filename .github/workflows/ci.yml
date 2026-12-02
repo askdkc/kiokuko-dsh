@@ -2,13 +2,14 @@ name: CI
 on:
   push:
     branches: ['**']
-    tags-ignore: ['v*.*.*'] # Published releases run CI below.
+    tags-ignore: ['v*.*.*']
   pull_request: null
   workflow_dispatch: null
   schedule:
     - cron: '17 3 * * *'
-  release:
-    types: [published]
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}-${{ (github.event_name != 'push' && github.event_name != 'pull_request') && github.run_id || 'latest' }}
+  cancel-in-progress: ${{ github.event_name == 'push' || github.event_name == 'pull_request' }}
 permissions:
   contents: read
 env:

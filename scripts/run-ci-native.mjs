@@ -13,7 +13,6 @@ const scenarioRoutes = new Map([
 ])
 const contract = JSON.parse(readFileSync(join(root,'scripts/verification.json'),'utf8'))
 const optIn = contract.nativeScopeExclusions
-const aliases = new Set(contract.testAliases.map(item=>item.file))
 const suites = new Set([...optIn.map(item=>item.profile),'unit', 'integration', 'ci-unit', 'ci-integration', 'ci-e2e', 'lisp', 'queued-intent', 'browser-approval', 'browser-shortcuts', 'browser-coding', 'e2e', 'e2e-core', 'e2e-repeated', ...scenarioRoutes.keys()])
 function testFiles(directory) {
   return readdirSync(join(root, directory), { withFileTypes: true }).flatMap(entry => {
@@ -44,7 +43,7 @@ export function nativeCiPlan(suite, environment = process.env) {
     if (!modules?.profiles.includes('lisp') || !modules.sourceFiles?.length) throw new Error('Module source ownership is missing')
     const skills = contract.checks.find(check => check.id === 'skill-delivery')
     if (!skills?.profiles.includes('lisp') || !skills.sourceFiles?.length) throw new Error('Skill source ownership is missing')
-    const covered = new Set([...lisp.args.slice(1), ...owned.argv.slice(2), ...modules.sourceFiles, ...skills.sourceFiles])
+    const covered = new Set([...lisp.args.slice(1), ...contract.checks.find(check => check.id === 'native-search').argv.slice(2), ...owned.argv.slice(2), ...modules.sourceFiles, ...skills.sourceFiles])
     const files = plan.args.slice(1).filter(file => !covered.has(file))
     if (!files.length) throw new Error('CI main source partition is empty')
     // Removing Lisp paths must not silently increase the test runner's concurrency.
@@ -80,7 +79,7 @@ export function nativeCiPlan(suite, environment = process.env) {
     return suite === 'e2e-core' ? !repeated : suite.startsWith('e2e-repeated') ? repeated : true
   })
   if (!files.length) throw new Error('Native CI suite is empty')
-  const scopedFiles = selectedOptional ? files : files.filter(file=>!aliases.has(file)&&!optIn.some(item=>item.file===file))
+  const scopedFiles = selectedOptional ? files : files.filter(file=>!optIn.some(item=>item.file===file))
   if(!scopedFiles.length)throw new Error('Native scope is empty')
   const route = scenarioRoutes.get(suite)
   const scenarios = route ? repeatedMemoryScenarios.filter(name => name.startsWith(`${route}/`)) : undefined

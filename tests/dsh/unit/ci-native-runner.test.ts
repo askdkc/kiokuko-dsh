@@ -92,18 +92,10 @@ test('native CI rejects old selectors and unknown suites before constructing a l
     assert.throws(() => nativeCiPlan(suite, {}), /Usage:/)
   }
 })
-test('recursive discovery executes import-only aliases through their declared leaves once', async () => {
+test('recursive discovery leaves opt-in tests to their dedicated profiles', async () => {
   const contract=JSON.parse(await readFile('scripts/verification.json','utf8'));
   const discovered=['unit','integration'].flatMap(suite=>nativeCiPlan(suite,{}).args.slice(1));
   assert.equal(new Set(discovered).size,discovered.length);
-  for(const alias of contract.testAliases){
-    assert.ok(!discovered.includes(alias.file),alias.file);
-    const imports=(await readFile(alias.file,'utf8')).matchAll(/import ['"]([^'"]+)['"]/g);
-    const {posix}=await import('node:path');
-    const leaves=[...imports].map(match=>posix.normalize(posix.join(posix.dirname(alias.file),match[1]!)));
-    assert.deepEqual(leaves,alias.coveredFiles);
-    for(const leaf of leaves)assert.equal(discovered.filter(file=>file===leaf).length,1,leaf);
-  }
   for(const lane of contract.nativeScopeExclusions){
     assert.ok(!discovered.includes(lane.file));
     const selected=nativeCiPlan(lane.profile,{});
@@ -180,7 +172,7 @@ test('a symlink alias of the canonical fixture still checks installed identity',
     for (const file of ['run-ci-native.mjs', 'dsh-fixture-identity.mjs', 'stage-dsh-upstream.mjs', 'repeated-memory-scenarios.mjs']) {
       await copyFile(join(process.cwd(), 'scripts', file), join(temporary, 'scripts', file))
     }
-    await writeFile(join(temporary, 'scripts/verification.json'), JSON.stringify({ nativeScopeExclusions: [], testAliases: [] }))
+    await writeFile(join(temporary, 'scripts/verification.json'), JSON.stringify({ nativeScopeExclusions: [] }))
     const fixtureRoot = join(temporary, 'tests/fixtures/dsh-runtime')
     const installed = join(fixtureRoot, 'node_modules')
     await mkdir(join(installed, '@deepseek-ai/dsh'), { recursive: true })

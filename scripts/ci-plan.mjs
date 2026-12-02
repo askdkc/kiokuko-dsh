@@ -26,7 +26,7 @@ export function selectChanges(request) {
   if (request.dshSha !== undefined) {
     assert.match(request.dshSha, /^[a-f0-9]{40}$/, 'Latest official DSH must be resolved to a full SHA');
   }
-  if (request.full) return full('scheduled, manual, release, tag, or explicit complete coverage');
+  if (request.full) return full('scheduled, manual, tag, or explicit complete coverage');
   if (!request.available || !Array.isArray(changes) || !changes.length) return full('diff is unavailable or empty');
   if (request.releaseVersion) return { mode: 'release-bump', reason: `version-only release commit for v${request.releaseVersion}`, browser: false, platforms: [] };
   let browser = false, application = false;
@@ -83,7 +83,7 @@ export function lanePlan(contract, selection, id) {
 
 export function createCiPlan(contract, request, identity) {
   const chosen = selectChanges(request), lanes = [];
-  if(identity.ciPlatform&&chosen.mode!=='docs') {
+  if(identity.ciPlatform && chosen.platforms.length) {
     assert.equal(identity.ciPlatform,'linux-x64','Only the Linux x64 Depot CI platform is supported');
     chosen.mode='representative';
     chosen.reason=`${chosen.reason}; ${identity.ciPlatform}-only CI host`;
@@ -110,14 +110,14 @@ export function createCiPlan(contract, request, identity) {
         add(`lisp-${key}-${plan.partition}`, key, [select('lisp', plan.partition)]);
       }
     }
-    add('runtime-darwin-arm64', 'darwin-arm64', [select('runtime'), select('semantic')]);
+    add('runtime-darwin-arm64', 'darwin-arm64', [select('ci-main', 'consumers'), select('semantic')]);
     add('browser', 'linux-x64', [select('browser')]);
   } else if (chosen.mode === 'representative') {
     add(`core-${baseline}`, baseline, [select('ci-main', 'unit-evaluations'), select('ci-main', 'integration')]);
     addLispNative(baseline);
-    add(`consumer-${baseline}`, baseline, [select('runtime')]);
+    add(`consumer-${baseline}`, baseline, [select('ci-main', 'consumers')]);
     for (const key of chosen.platforms.filter(key => key !== baseline)) {
-      add(`host-${key}`, key, [select('semantic'), select('runtime')]);
+      add(`host-${key}`, key, [select('semantic'), select('ci-main', 'consumers')]);
       addLispNative(key);
     }
     if (chosen.browser) add('browser', 'linux-x64', [select('browser')]);
@@ -217,7 +217,7 @@ if (process.argv[1] && pathToFileURL(realpathSync(process.argv[1])).href === imp
   const event = process.env.GITHUB_EVENT_PATH ? JSON.parse(readFileSync(process.env.GITHUB_EVENT_PATH)) : {};
   const dshSha = process.env.KIOKUKO_EXPECTED_DSH_SHA;
   if (process.env.GITHUB_ACTIONS === 'true') assert.match(dshSha ?? '', /^[a-f0-9]{40}$/, 'CI must resolve latest official DSH before selecting coverage');
-  const request = { ...readChangedFiles(root, event), ...(dshSha === undefined ? {} : {dshSha}), full: ['schedule', 'workflow_dispatch', 'release'].includes(process.env.GITHUB_EVENT_NAME)
+  const request = { ...readChangedFiles(root, event), ...(dshSha === undefined ? {} : {dshSha}), full: ['schedule', 'workflow_dispatch'].includes(process.env.GITHUB_EVENT_NAME)
     || String(process.env.GITHUB_REF ?? '').startsWith('refs/tags/') };
   execFileSync('git', request.base ? ['diff', '--check', request.base, 'HEAD'] : ['diff', '--check'], { cwd: root, stdio: 'inherit' });
   const selection = createCiPlan(JSON.parse(readFileSync(path.join(root, 'scripts/verification.json'))), request, checkoutIdentity(root,undefined,ciPlatform));

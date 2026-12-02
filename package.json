@@ -260,7 +260,7 @@
     "test:ci:repeated:normal": "node scripts/run-ci-native.mjs e2e-repeated-normal",
     "test:ci:lisp": "node scripts/run-ci-native.mjs lisp",
     "test:ci:prepare": "npm run verify:prepare",
-    "test:ci:embedding": "node scripts/run-local-embedding-smoke.mjs --offline",
+    "test:ci:embedding": "node scripts/verify-local-embedding-model.mjs --offline",
     "test:ci:approval:web": "npm run build && node scripts/run-ci-native.mjs browser-approval",
     "test:ci:coding:web": "npm run build && node scripts/run-ci-native.mjs browser-coding",
     "test:ci:shortcuts:web": "npm run build && node scripts/run-ci-native.mjs browser-shortcuts",

@@ -984,7 +984,6 @@
       "reason": "The old --offline invocation read no model manifest; DSH ships no preset manifest. Explicit --model-dir checksum/inference remains available."
     }
   ],
-  "testAliases": [],
   "capabilities": {
     "protected-python3": {
       "environment": "KIOKUKO_PYTHON_BIN",

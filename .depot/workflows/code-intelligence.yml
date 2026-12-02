@@ -61,8 +61,7 @@ jobs:
       - name: Stage exact official source in fixture and development graphs
         run: node scripts/stage-dsh-upstream.mjs .artifacts/official-dsh tests/fixtures/dsh-runtime "${{ needs.select.outputs.dsh_sha }}" .
       - run: node scripts/prepare-code-provider.mjs
-      - run: npm run test:code-intelligence
-      - run: npm run test:code-intelligence:packed
+      - run: npm run test:code-intelligence -- --both
       - run: npm run test:code-intelligence:benchmark
       - uses: actions/upload-artifact@v7
         if: always()
@@ -124,8 +123,7 @@ jobs:
       - name: Stage exact official source in fixture and development graphs
         run: node scripts/stage-dsh-upstream.mjs .artifacts/official-dsh tests/fixtures/dsh-runtime "${{ needs.select.outputs.dsh_sha }}" .
       - run: node scripts/prepare-code-provider.mjs
-      - run: npm run test:code-intelligence -- --development-only
-      - run: npm run test:code-intelligence:packed -- --development-only
+      - run: npm run test:code-intelligence -- --both --development-only
       - run: npm run test:code-intelligence:benchmark
       - uses: actions/upload-artifact@v7
         if: always()

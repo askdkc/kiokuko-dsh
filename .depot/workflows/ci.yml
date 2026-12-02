@@ -2,14 +2,14 @@
 # Source: .github/workflows/ci.yml
 #
 # Changes made:
-# - Removed unsupported trigger "release"
 # - Changed GitHub runs-on labels to their Depot equivalents
 # - Limited the selected plan to Linux x64 because Depot CI has no macOS sandbox
 
 name: CI
-# Removed unsupported trigger: release. Release events are not supported.
 on:
-  push: null
+  push:
+    branches: ['**']
+    tags-ignore: ['v*.*.*']
   pull_request: null
   workflow_dispatch: null
 permissions:
