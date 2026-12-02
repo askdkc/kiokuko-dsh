@@ -1,4 +1,4 @@
-import { access, mkdir, realpath, stat, writeFile } from 'node:fs/promises'
+import { access, copyFile, mkdir, realpath, stat, unlink, writeFile } from 'node:fs/promises'
 import type { FileHandle } from 'node:fs/promises'
 import { constants } from 'node:fs'
 import { basename, delimiter, dirname, isAbsolute, join } from 'node:path'
@@ -8,7 +8,7 @@ import { checkedDirectory } from './files.js'
 import { pinnedRuntimePath } from '../inherited-descriptor.js'
 
 export interface SandboxLayout { base: string; scratch: string; inputs: string; cache: string; library: string; compiled?: string; runtimeExecutable?: string; runtimeDescriptor?: FileHandle; workspace?: string; protected?: boolean }
-export interface Launch { command: string; args: string[]; env: NodeJS.ProcessEnv; cwd: string; seccompPath?: string; group?: boolean; namespaceInfo?: boolean; namespaceStartFd?: number; inherited?: { parentFd: number; childFd: number }[] }
+export interface Launch { command: string; args: string[]; env: NodeJS.ProcessEnv; cwd: string; seccompPath?: string; group?: boolean; namespaceInfo?: boolean; namespaceStartFd?: number; inherited?: { parentFd: number; childFd: number }[]; releaseImage?: () => Promise<void> }
 const systemPaths = ['/opt/homebrew/bin', '/usr/local/bin', '/usr/bin', '/bin']
 export async function executable(name: string): Promise<string> {
   if (/\p{Cc}/u.test(name)) fail('INVALID_EXECUTABLE', '実行ファイル名が不正です。')
@@ -34,7 +34,7 @@ export async function sandboxLaunch(layout: SandboxLayout, program: string, args
   // and CI tool-cache installs. A caller-controlled PATH cannot replace it.
   const hostNode = await realpath(process.execPath)
   const inherited = executableDescriptor === undefined ? undefined : [{ parentFd: executableDescriptor, childFd: 7 }]
-  const binary = inherited ? (process.platform === 'linux' ? '/kiokuko-lisp' : pinnedRuntimePath(inherited[0]!.parentFd, inherited[0]!.childFd)) : await executable(program === 'node' ? hostNode : program)
+  const binary = inherited ? (process.platform === 'linux' ? '/kiokuko-lisp' : join(layout.inputs, 'kiokuko-lisp')) : await executable(program === 'node' ? hostNode : program)
   const cwd = (await checkedDirectory(layout.scratch, directory)).path
   if (!inherited && !protocol && binary !== hostNode && !['/usr/', '/bin/', '/opt/homebrew/Cellar/', '/opt/homebrew/bin/'].some(root => binary.startsWith(root))) fail('EXECUTABLE_SCOPE', '実行ファイルは OS またはインストール済みランタイムの場所から指定してください。')
   const env: Record<string, string> = { PATH: [...new Set([dirname(hostNode), ...systemPaths])].join(':'), HOME: layout.scratch, TMPDIR: layout.scratch, LANG: 'C.UTF-8',
@@ -58,7 +58,13 @@ export async function sandboxLaunch(layout: SandboxLayout, program: string, args
 (allow file-read* file-write* (literal "/dev/null") (literal "/dev/urandom") (literal "/dev/random"))`
     const policy = join(layout.base, `policy-${protocol ? 'worker' : 'job'}.sb`)
     await writeFile(policy, profile, { mode: 0o600 })
-    return { command: '/usr/bin/sandbox-exec', args: ['-f', policy, binary, ...args], env, cwd, ...(inherited ? { inherited } : {}) }
+    const launch = { command: '/usr/bin/sandbox-exec', args: ['-f', policy, binary, ...args], env, cwd }
+    if (!inherited) return launch
+    // SBCL reopens its executable to load the embedded core. A hard-linked
+    // inode can resolve to a package-store path outside the worker's sandbox.
+    const source = pinnedRuntimePath(inherited[0]!.parentFd, inherited[0]!.childFd)
+    await copyFile(source, binary, constants.COPYFILE_EXCL | constants.COPYFILE_FICLONE)
+    return { ...launch, releaseImage: () => unlink(binary) }
   }
   if (process.platform === 'linux') {
     const seccompPath = join(layout.base, 'network.bpf')

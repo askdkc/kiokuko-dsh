@@ -38,8 +38,8 @@ test('protected launch pins relocated host Node without trusting adjacent execut
     const module = new URL('../../../../src/dsh/lisp/sandbox.ts', import.meta.url).href
     const source = `
       import assert from 'node:assert/strict';
-      import {open} from 'node:fs/promises';
-      import {dirname} from 'node:path';
+      import {open, stat} from 'node:fs/promises';
+      import {dirname, join} from 'node:path';
       import {prepareLayout,sandboxLaunch} from ${JSON.stringify(module)};
       const layout=await prepareLayout(${JSON.stringify(join(base, 'layout'))},${JSON.stringify(base)});
       layout.protected=true;
@@ -54,15 +54,18 @@ test('protected launch pins relocated host Node without trusting adjacent execut
       const descriptor=await open(process.execPath,'r');
       try {
         const pinned=await sandboxLaunch(layout,process.execPath,[],'fixture',true,'.',descriptor.fd);
-        assert.deepEqual(pinned.inherited,[{parentFd:descriptor.fd,childFd:7}]);
         if(process.platform==='linux'){
+          assert.deepEqual(pinned.inherited,[{parentFd:descriptor.fd,childFd:7}]);
           assert.equal(pinned.args.at(-1),'/kiokuko-lisp');
           assert.ok(!pinned.args.includes('--ro-bind-data'));
           const copy=pinned.args.indexOf('--file');
           assert.deepEqual(pinned.args.slice(copy,copy+3),['--file','7','/kiokuko-lisp']);
         }else{
-          const stat=await descriptor.stat({bigint:true});
-          assert.equal(pinned.args.at(-1),'/.vol/'+stat.dev+'/'+stat.ino);
+          const image=join(layout.inputs,'kiokuko-lisp');
+          assert.equal(pinned.args.at(-1),image);
+          assert.equal((await stat(image)).nlink,1);
+          await pinned.releaseImage();
+          await assert.rejects(stat(image),{code:'ENOENT'});
         }
       } finally {await descriptor.close()}
       console.log('relocated-host-only');

@@ -8,7 +8,7 @@ import type { Duplex } from 'node:stream'
 import { z } from 'zod'
 import { CODE_METHODS } from './code-intelligence-contracts.js'
 import { FRAME_BYTES, LispError, WorkerFrame, failure, type LispConfiguration, type WorkerResult } from './contracts.js'
-import { sandboxLaunch, type SandboxLayout } from './sandbox.js'
+import { sandboxLaunch, type Launch, type SandboxLayout } from './sandbox.js'
 import { reportTestResult } from '../test-report.js'
 import { OperationSpecSchema } from '../operation-spec.js'
 
@@ -69,11 +69,14 @@ export class LispWorker {
   }
   async start(): Promise<void> {
     if (this.#closed || this.#fatal) throw this.#fatal ?? new LispError('CANCELLED', 'Lisp の起動を取り消しました。')
-    let launch:Awaited<ReturnType<typeof sandboxLaunch>>
+    let launch: Launch
     try {
       launch = await sandboxLaunch(this.layout, this.layout.runtimeExecutable ?? this.config.sbclPath,
         this.layout.runtimeExecutable ? [] : ['--noinform', '--disable-debugger', '--no-sysinit', '--no-userinit', '--script', join(this.layout.library, 'bootstrap.lisp')], this.generation, true, '.', this.layout.runtimeDescriptor?.fd)
     } catch(error){await this.releaseRuntimeDescriptor();throw error}
+    try { await this.startSupervisor(launch) } finally { await launch.releaseImage?.() }
+  }
+  private async startSupervisor(launch: Launch): Promise<void> {
     launch.env.KIOKU_EXECUTION_MODE = this.config.executionMode
     // stop() can run while executable/sandbox preparation is awaiting I/O.
     if (this.#closed || this.#fatal) {await this.releaseRuntimeDescriptor();throw this.#fatal ?? new LispError('CANCELLED', 'Lisp の起動を取り消しました。')}
