@@ -155,19 +155,58 @@ test('verified micro-judge descriptor survives a pathname replacement before spa
 })
 // These are deliberately required by the native Rust acceptance invocation, never skipped as proof.
 if (process.env.KIOKUKO_REQUIRE_MICRO_JUDGE === '1') {
+  const nativeOptions = process.env.KIOKUKO_SKILL_PACKAGE_ROOT
+    ? { artifactRoot: join(process.env.KIOKUKO_SKILL_PACKAGE_ROOT, 'micro-judge') }
+    : {}
+  const cleanupFaults = process.platform === 'darwin'
+    ? ['close', 'remove', 'both', 'snapshot-and-remove']
+    : ['close']
+  for (const fault of cleanupFaults) {
+    test(`native cleanup failure (${fault}) is reported after all releases are attempted`, async (t) => {
+      const root = await mkdtemp(join(tmpdir(), 'fd-cleanup-'))
+      const { open, rm: remove, mkdtemp: makeDirectory } = fs.promises
+      t.after(() => remove(root, { recursive: true, force: true }))
+      let closes = 0, removals = 0
+      t.mock.method(fs.promises, 'mkdtemp', () => makeDirectory(join(root, 'launch-')))
+      t.mock.method(fs.promises, 'open', async (...args: Parameters<typeof open>) => {
+        const handle = await open(...args)
+        const close = handle.close.bind(handle)
+        t.mock.method(handle, 'close', async () => {
+          closes++
+          await close()
+          if (fault === 'close' || fault === 'both') throw new Error('close failed')
+        })
+        return handle
+      })
+      t.mock.method(fs.promises, 'rm', async (...args: Parameters<typeof remove>) => {
+        removals++
+        if (fault !== 'close') throw new Error('remove failed')
+        await remove(...args)
+      })
+      if (fault === 'snapshot-and-remove') {
+        t.mock.method(fs.promises, 'writeFile', async () => { throw new Error('snapshot failed') })
+      }
+      syncBuiltinESMExports()
+      try {
+        const result = await runMicroJudge(problem, hash('cleanup'), signal(), nativeOptions)
+        assert.equal(closes, 1)
+        assert.equal(removals, process.platform === 'darwin' ? 1 : 0)
+        assert.equal(result.state, 'unavailable')
+        assert.equal(result.reason, 'cleanup_failed')
+        assert.equal(result.inputDigest, hash(encodeFiniteDomain(problem)))
+        assert.match(result.binaryHash ?? '', /^[a-f0-9]{64}$/)
+      } finally {
+        t.mock.restoreAll()
+        syncBuiltinESMExports()
+      }
+    })
+  }
   const check = async (p: FiniteDomainProblem) => {
     const r = await runMicroJudge(
       p,
       hash(JSON.stringify(p)),
       signal(),
-      process.env.KIOKUKO_SKILL_PACKAGE_ROOT
-        ? {
-            artifactRoot: join(
-              process.env.KIOKUKO_SKILL_PACKAGE_ROOT,
-              'micro-judge',
-            ),
-          }
-        : {},
+      nativeOptions,
     )
     assert.equal(r.state, 'available', JSON.stringify(r))
     if (r.state !== 'available') throw new Error('Rust unavailable')
