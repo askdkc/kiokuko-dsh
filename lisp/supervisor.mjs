@@ -94,8 +94,13 @@ for (const fd of inheritedFds) { while (stdio.length <= fd) stdio.push('ignore')
 let pinned
 if (launch.trustedExecutable !== undefined) {
   if (process.platform !== 'linux' || launch.trustedExecutable !== 'bwrap') throw new Error('TRUSTED_EXECUTABLE_INVALID')
-  pinned = osIdentity.openTrustedExecutable?.(launch.trustedExecutable)
-  if (!pinned || pinned.path !== launch.command) throw new Error('TRUSTED_EXECUTABLE_CHANGED')
+  pinned = osIdentity.openTrustedExecutable(launch.trustedExecutable, reasons => {
+    throw new Error(`TRUSTED_EXECUTABLE_CHANGED: ${reasons}`)
+  })
+  if (pinned.path !== launch.command) {
+    closeSync(pinned.descriptor)
+    throw new Error('TRUSTED_EXECUTABLE_CHANGED: IDENTITY_CHANGED')
+  }
 }
 const executableFd = pinned ? Math.max(stdio.length, 7) : undefined
 if (executableFd !== undefined) {

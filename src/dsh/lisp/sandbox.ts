@@ -11,8 +11,8 @@ import { pinnedRuntimePath } from '../inherited-descriptor.js'
 export interface SandboxLayout { base: string; scratch: string; inputs: string; cache: string; library: string; compiled?: string; runtimeExecutable?: string; runtimeDescriptor?: FileHandle; workspace?: string; protected?: boolean }
 export interface Launch { command: string; args: string[]; env: NodeJS.ProcessEnv; cwd: string; seccompPath?: string; group?: boolean; namespaceInfo?: boolean; namespaceStartFd?: number; trustedExecutable?: 'bwrap'; inherited?: { parentFd: number; childFd: number }[]; releaseImage?: () => Promise<void> }
 const systemPaths = ['/opt/homebrew/bin', '/usr/local/bin', '/usr/bin', '/bin']
-function bubblewrapExecutable(): string {
-  return trustedExecutablePath('bwrap') ?? fail('RUNTIME_MISSING', '信頼できる bwrap が見つかりません。root が所有するシステムの Bubblewrap をインストールしてください。')
+export function bubblewrapExecutable(): string {
+  return trustedExecutablePath('bwrap', reasons => fail('RUNTIME_MISSING', `Bubblewrap を起動できません。候補ごとの検査結果: ${reasons}`))
 }
 export async function executable(name: string): Promise<string> {
   if (/\p{Cc}/u.test(name)) fail('INVALID_EXECUTABLE', '実行ファイル名が不正です。')

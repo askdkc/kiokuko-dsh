@@ -3,9 +3,8 @@ import { writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import { randomUUID } from 'node:crypto'
 import { fileURLToPath } from 'node:url'
-import { executable } from './sandbox.js'
+import { bubblewrapExecutable, executable } from './sandbox.js'
 import { fail } from './contracts.js'
-import { trustedExecutablePath } from '../../../lisp/process-identity.mjs'
 
 export interface PackageCommandResult { code: number; stdout: string; stderr: string }
 export type PackageCommand = (manager: 'npm' | 'pnpm', args: string[], directory: string, signal: AbortSignal, beforeEffect?: () => Promise<void>) => Promise<PackageCommandResult>
@@ -56,8 +55,7 @@ export const runPackageCommand: PackageCommand = async (manager, args, directory
   } else return fail('UNSUPPORTED_OS', 'Protected package operations require macOS or Linux.')
   await beforeEffect()
   signal.throwIfAborted()
-  if (trustedExecutable) command = trustedExecutablePath(trustedExecutable)
-    ?? fail('RUNTIME_MISSING', 'Trusted Bubblewrap is unavailable; install a root-owned system bwrap.')
+  if (trustedExecutable) command = bubblewrapExecutable()
   return new Promise((resolve, reject) => {
     execFile(process.execPath, [fileURLToPath(new URL('../../../lisp/supervisor.mjs', import.meta.url)),
       JSON.stringify({ command, args: argv, cwd: directory, env, group: true, trustedExecutable })],

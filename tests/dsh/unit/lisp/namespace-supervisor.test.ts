@@ -443,6 +443,68 @@ test('the runtime report identifies the actual namespace child', { timeout: 1000
   })
 })
 
+test('Linux launch reports each rejected Bubblewrap candidate and still accepts a later trusted one', async t => {
+  const base = await realpath(await mkdtemp(join(tmpdir(), 'bwrap-diagnostics-')))
+  const layout = { base, scratch: base, inputs: base, cache: base, library: base }
+  const launch = () => sandboxLaunch(layout, process.execPath, [], 'generation')
+  const platform = Object.getOwnPropertyDescriptor(process, 'platform')!
+  const first = '/usr/bin/bwrap', last = '/usr/local/bin/bwrap'
+  const missing = () => { throw Object.assign(new Error('missing'), { code: 'ENOENT' }) }
+  let installed = false, fallback = false, directoryMode = 0o755, accessible = true
+  let file = { uid: 0, mode: 0o755, ino: 1, dev: 1, isFile: () => true }
+  let currentInode = 1, opened = 0, closed = 0
+  try {
+    Object.defineProperty(process, 'platform', { ...platform, value: 'linux' })
+    t.mock.method(fs, 'realpathSync', (path: string) => {
+      if ((path === first && installed) || (path === last && fallback)) return path
+      return missing()
+    })
+    t.mock.method(fs, 'statSync', (path: string) => path.endsWith('/bwrap')
+      ? { dev: 1, ino: currentInode } : { uid: 0, mode: directoryMode, isDirectory: () => true })
+    t.mock.method(fs, 'accessSync', () => { if (!accessible) throw Object.assign(new Error('denied'), { code: 'EACCES', syscall: 'access' }) })
+    t.mock.method(fs, 'openSync', (path: string) => { opened++; return path === last ? 11 : 10 })
+    t.mock.method(fs, 'fstatSync', (fd: number) => fd === 10 ? file : { ...file, uid: 0 })
+    t.mock.method(fs, 'closeSync', () => { closed++ })
+    syncBuiltinESMExports()
+    const rejected = async (reason: string) => {
+      await assert.rejects(launch(), (error: Error & { code?: string }) => {
+        assert.equal(error.code, 'RUNTIME_MISSING')
+        assert.ok(error.message.includes(`${first}: ${reason}`), error.message)
+        assert.ok(error.message.includes(`${last}: NOT_INSTALLED`), error.message)
+        return true
+      })
+      assert.equal(closed, opened)
+    }
+    await rejected('NOT_INSTALLED')
+    installed = true
+    directoryMode = 0o775
+    await rejected('UNTRUSTED_DIRECTORY')
+    directoryMode = 0o755
+    accessible = false
+    await rejected('NOT_EXECUTABLE')
+    accessible = true
+    file = { ...file, mode: 0o644 }
+    await rejected('NOT_EXECUTABLE')
+    file = { ...file, mode: 0o775 }
+    await rejected('UNTRUSTED_MODE')
+    file = { ...file, mode: 0o755, uid: 1000 }
+    await rejected('UNTRUSTED_OWNER')
+    file.uid = 0
+    currentInode = 2
+    await rejected('IDENTITY_CHANGED')
+    currentInode = 1
+    file.uid = 1000
+    fallback = true
+    assert.equal((await launch()).command, last)
+    assert.equal(closed, opened)
+  } finally {
+    t.mock.restoreAll()
+    syncBuiltinESMExports()
+    Object.defineProperty(process, 'platform', platform)
+    await rm(base, { recursive: true, force: true })
+  }
+})
+
 test('Linux launch plan rejects PATH launchers and preserves trusted sandbox protection', async () => {
   const base = await realpath(await mkdtemp(join(tmpdir(), 'namespace-launch-plan-')))
   const platform = Object.getOwnPropertyDescriptor(process, 'platform')!, path = process.env.PATH

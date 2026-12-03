@@ -78,6 +78,21 @@ root-owned, non-group/other-writable Bubblewrap installations under `/usr/bin`,
 `/bin`, or `/usr/local/bin`; inherited `PATH` entries are not used. No compiler
 or runtime is downloaded.
 
+If all three Bubblewrap candidates fail inspection, the `RUNTIME_MISSING`
+message lists each path and its first rejection reason. For example,
+`/usr/bin/bwrap: UNTRUSTED_OWNER` means that the file exists but its owner
+is not root. Use `namei -l /usr/bin/bwrap` to inspect the reported path and
+its parent directories.
+
+| Reason | What to check |
+| --- | --- |
+| `NOT_INSTALLED` | The candidate path or its symlink target is missing. |
+| `UNTRUSTED_OWNER` / `UNTRUSTED_MODE` | The file must be owned by root and must not be writable by group or others. |
+| `UNTRUSTED_DIRECTORY` | Each parent on both the candidate and resolved paths must be a root-owned directory without group or other write permission. |
+| `NOT_EXECUTABLE` / `NOT_REGULAR_FILE` | The launcher must be a regular file that the current user can execute. |
+| `IDENTITY_CHANGED` | The path changed during verification. Retry after any package update finishes. |
+| `CHECK_FAILED` | Another filesystem check failed. The accompanying OS error code identifies the failure. |
+
 The npm `postinstall` hook builds and checks the executable. Source/Git installs
 also build it after `prepare` has produced JavaScript. In a fresh DSH profile,
 explicitly [approve the package's build script](dsh-plugin.md#install) so pnpm
