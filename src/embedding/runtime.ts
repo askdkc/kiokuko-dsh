@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { KiokukoError } from '../errors.js';
 import { readEntry } from '../memory/entries.js';
-import { buildEmbeddingDocument, renderEmbeddingProviderInput } from './document.js';
+import { buildCanonicalEmbeddingDocument, buildEmbeddingDocument, renderEmbeddingProviderInput } from './document.js';
 import {
   claimEmbeddingJobs,
   EMBEDDING_JOB_MAX_ATTEMPTS,
@@ -16,6 +16,7 @@ import { createEmbeddingProfile, embeddingProfileId } from './profile.js';
 import {
   normalizeEmbeddingQuery,
   queryEmbeddingHash,
+  queryEmbeddingHashV2,
   readQueryEmbedding,
   renderEmbeddingQueryInput,
   writeQueryEmbedding,
@@ -180,6 +181,15 @@ function createEnabledRuntime(
     backend,
     now: options.now ?? (() => new Date().toISOString()),
   };
+  const identity = profile.identity;
+  const queryInput = identity.schemaVersion === 2
+    ? (text: string) => renderEmbeddingQueryInput(text, identity.queryPrefix)
+    : normalizeEmbeddingQuery;
+  const documentInput = (text: string): string => identity.schemaVersion === 2
+    ? renderEmbeddingProviderInput(text, identity.documentPrefix)
+    : text;
+  const buildDocument = identity.schemaVersion === 2 ? buildCanonicalEmbeddingDocument : buildEmbeddingDocument;
+  const hashQuery = identity.schemaVersion === 2 ? queryEmbeddingHashV2 : queryEmbeddingHash;
   const inFlight = new Set<AbortController>();
   let closed = false;
   const enqueueWrite = options.enqueueWrite ?? ((operation) => Promise.resolve(operation()));
@@ -200,8 +210,7 @@ function createEnabledRuntime(
   const prepareQuery = async (databaseForQuery: SqliteDatabase, text: string): Promise<PreparedSemanticQuery | null> => {
     if (closed) unavailable('Embedding runtime is closed');
     ensureActive();
-    const normalizedText = normalizeEmbeddingQuery(text);
-    const queryHash = queryEmbeddingHash(normalizedText);
+    const queryHash = hashQuery(text);
     const now = state.now();
     const cached = readQueryEmbedding(databaseForQuery, { profileId: state.profile.profileId, queryHash, now });
     if (cached !== undefined) {
@@ -213,7 +222,7 @@ function createEnabledRuntime(
     inFlight.add(controller);
     let vectors: readonly Float32Array[];
     try {
-      vectors = await state.provider.embed([normalizedText], { signal: controller.signal });
+      vectors = await state.provider.embed([queryInput(text)], { signal: controller.signal });
     } catch (error) {
       return failOrFallback(error);
     } finally {
@@ -242,11 +251,7 @@ function createEnabledRuntime(
     const requestSignal = AbortSignal.any([signal, controller.signal]);
     inFlight.add(controller);
     try {
-      const identity = profile.identity;
-      const texts = identity.schemaVersion === 2
-        ? [renderEmbeddingQueryInput(queryText, identity.queryPrefix),
-          ...documentsText.map(text => renderEmbeddingProviderInput(normalizeEmbeddingQuery(text), identity.documentPrefix))]
-        : [queryText, ...documentsText].map(normalizeEmbeddingQuery);
+      const texts = [queryInput(queryText), ...documentsText.map(text => documentInput(normalizeEmbeddingQuery(text)))];
       const vectors: Float32Array[] = [];
       for (let offset = 0; offset < texts.length; offset += config.batchSize) {
         requestSignal.throwIfAborted();
@@ -360,7 +365,7 @@ function createEnabledRuntime(
             if (await settleFailure(job, 'entry_changed')) failed += 1;
             continue;
           }
-          const document = buildEmbeddingDocument({
+          const document = buildDocument({
             kind: entry.kind,
             title: entry.title,
             summary: entry.summary,
@@ -388,7 +393,7 @@ function createEnabledRuntime(
             }
             continue;
           }
-          pending.push({ job, documentHash: document.documentHash, text: document.text });
+          pending.push({ job, documentHash: document.documentHash, text: documentInput(document.text) });
         } catch (error) {
           const code = error instanceof KiokukoError && error.code === 'SECURITY_REJECTION'
             ? 'secret_blocked'

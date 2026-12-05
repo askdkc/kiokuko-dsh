@@ -55,7 +55,8 @@
     "migrations/053_lisp_execution_environment.sql",
     "migrations/054_typed_completion_receipts.sql",
     "migrations/055_clarification_delivery_phase.sql",
-    "migrations/056_verification_delivery_phase.sql"
+    "migrations/056_verification_delivery_phase.sql",
+    "migrations/057_e5_embedding_inputs.sql"
   ],
   "runtimeAssets": [
     "lisp/supervisor.mjs",
