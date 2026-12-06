@@ -434,7 +434,8 @@ export class DshAgenticReplayRecorder {
         const nativeCallSeq = last.type === 'tool/call' && record(last.data).callId === exec.callId ? last.seq : undefined
         if (!this.#reserve(trace, 512)) return
         const id = randomBytes(12).toString('hex')
-        const parent = exec.parent === undefined ? undefined : this.#attempts.get(exec.parent)
+        const parentToken = typeof exec.parent === 'symbol' ? exec.parent : exec.parent?.token
+        const parent = parentToken === undefined ? undefined : this.#attempts.get(parentToken)
         const omitted = projected?.omitted === true
         const ref = this.#enqueue(trace, { type: 'tool.call', actor: 'harness',
           turn: Number.isSafeInteger(exec.turn) && exec.turn! >= 0 ? exec.turn : binding.turn, attrs: { name, callId,

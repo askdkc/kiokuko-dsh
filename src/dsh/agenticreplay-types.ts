@@ -48,7 +48,7 @@ export interface DshAgenticReplayHostServices {
 export interface AgenticReplayToolExecution {
   readonly turn?: number
   readonly token: symbol
-  readonly parent?: symbol
+  readonly parent?: symbol | { readonly token: symbol; readonly environment: unknown }
   readonly callId: string
   readonly rootCallId: string
   readonly name: string
