@@ -1,3 +1,4 @@
+import { createFixtureSession } from '../helpers/session-modules.mjs'
 import { toolSchemas } from '../../../src/dsh/tool-registry.js'
 import { answerFixtureScope } from '../helpers/intake-fixture.js'
 import { mountNativeTools, mountToolExecutor, executeNativeTool } from '../helpers/native-tools.js'
@@ -289,8 +290,8 @@ test('native task schema streams through the managed OpenCode Go route while hos
 
 for (const mode of ['native', 'ptc'] as const) test(`${mode}: actual task control executor crosses ToDo/Pending while native denial and spoofed tools cannot`, { skip: !available, timeout: 30_000 }, async () => {
   const f = await fixture(), [cordis, tools, prompt] = await Promise.all(['cordis', 'dsh-tools', 'dsh-system-prompt'].map(load))
-  const { Session } = await load('dsh-session')
-  const session = new Session(f.agent.session.id, undefined, { version: 4, id: f.agent.session.id,
+  const contract = await load('dsh-session')
+  const session = await createFixtureSession(contract, f.agent.session.id, [], { version: 4, id: f.agent.session.id,
     createdAt: Date.now(), isSeeded: false, cwd: f.root })
   ;(f.agent as any).session = session
   f.sessions.set(session.id, session)

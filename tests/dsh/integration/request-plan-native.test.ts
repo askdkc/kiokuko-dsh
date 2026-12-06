@@ -1,3 +1,4 @@
+import { sessionServiceModules } from '../helpers/session-modules.mjs'
 import { answerFixtureScope } from '../helpers/intake-fixture.js'
 import { answerTaskStartup } from '../helpers/task-startup-fixture.js'
 /** Actual DSH plan review, model loop, tool executor and isolated SQLite.
@@ -102,7 +103,7 @@ for (const mode of ['core', 'adapter'] as const)
                 fsLocal,
                 workingDirectory,
                 llm,
-                sessions,
+                ...await sessionServiceModules(sessions),
                 projection,
                 prompt,
                 tools,
