@@ -1,3 +1,4 @@
+import { createFixtureSession } from '../../helpers/session-modules.mjs'
 import { toolSchemas } from '../../../../src/dsh/tool-registry.js'
 /** Actual SBCL -> current native Bash -> process-range observer -> journal.
  * Host delivery is delayed/stripped; the existing journal recovery boundary
@@ -37,7 +38,7 @@ for (const { jobs, retained, scenario, title } of cases) test(title, { timeout: 
   const base = await realpath(await mkdtemp(join(tmpdir(), 'native-receipt-'))), root = join(base, 'repo')
   await mkdir(root); execFileSync('git', ['init', '-q', root])
   const db = openConnection(join(base, 'state.sqlite3'))
-  const session = sessions.Session.create('receipt-session', [], { version: 4, id: 'receipt-session', createdAt: 1, isSeeded: false, cwd: root })
+  const session = await createFixtureSession(sessions, 'receipt-session', [], { version: 4, id: 'receipt-session', createdAt: 1, isSeeded: false, cwd: root })
   session.append('turn/start', { turn: 1 })
   const agent: any = { id: 'receipt-agent', session }, owner = { sessionId: session.id, agentId: agent.id, root }
   migrateDatabase(db)

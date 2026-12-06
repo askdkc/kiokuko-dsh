@@ -1,3 +1,4 @@
+import { sessionServiceModules } from '../../helpers/session-modules.mjs'
 import { mountNativeTools, executeNativeTool } from '../../helpers/native-tools.js'
 import assert from 'node:assert/strict'
 import test from 'node:test'
@@ -34,7 +35,7 @@ for (const mode of modes as ('development'|'protected')[]) test(`code intelligen
   const runtime:any={withDatabase:async(fn:any)=>fn(db)},ctx=new cordis.Context(),fibers:any[]=[],handles:any[]=[]
   let surface:Awaited<ReturnType<typeof mountLispSurface>>|undefined
   try {
-    for(const [plugin,config] of [[llm.default],[session.default],[projection.default],[prompt.default,{persona:''}],[tools.default],[agents.default],[commands.default],[loop.default,{agents:[]}],[fs.default,{cwd:root}],[subprocess.default],[lsp.default]] as any[]){if(plugin===tools.default){await mountNativeTools(ctx,tools,packages!,fibers);continue}const fiber=ctx.plugin(plugin,config);fibers.push(fiber);await fiber}
+    for(const [plugin,config] of [[llm.default],...(await sessionServiceModules(session)).map(module => [module.default]),[projection.default],[prompt.default,{persona:''}],[tools.default],[agents.default],[commands.default],[loop.default,{agents:[]}],[fs.default,{cwd:root}],[subprocess.default],[lsp.default]] as any[]){if(plugin===tools.default){await mountNativeTools(ctx,tools,packages!,fibers);continue}const fiber=ctx.plugin(plugin,config);fibers.push(fiber);await fiber}
     if(cli){const fiber=ctx.plugin(cli);fibers.push(fiber);await fiber;assert.ok(ctx.get('executionFences',false),'actual CLI execution fence must be mounted')}
     const provider=await import(pathToFileURL(providerEntry!).href),fiber=ctx.plugin(provider,{servers:{phpantom:{enabled:false}},tailwind:{enabled:false}});fibers.push(fiber);await fiber
     const mock=nativeMock(llm);ctx.llm.registerAdapter(['mock'],new mock.MockAdapter([]))

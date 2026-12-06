@@ -1,3 +1,4 @@
+import { sessionServiceModules } from '../helpers/session-modules.mjs'
 import { answerFixtureScope } from '../helpers/intake-fixture.js'
 import { answerTaskStartup } from '../helpers/task-startup-fixture.js'
 import { interpretedPreparation } from '../helpers/coding-script.js'
@@ -55,7 +56,7 @@ for (const owner of ['normal', 'explicit'] as const) test(`AgenticReplay enabled
   let plugin: any
   let release: (() => void) | undefined
   try {
-    for (const module of [llm, sessions, projection, tools, agents, skills, commands]) await ctx.plugin(module.default)
+    for (const module of [llm, ...await sessionServiceModules(sessions), projection, tools, agents, skills, commands]) await ctx.plugin(module.default)
     await ctx.plugin(prompt.default, { persona: '' })
     await mountNativeExecutor(ctx, packageRoot!)
     await ctx.plugin(loop.default, { agents: [] })

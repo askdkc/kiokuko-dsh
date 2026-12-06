@@ -1,3 +1,4 @@
+import { sessionServiceModules } from '../helpers/session-modules.mjs'
 import { answerTaskStartup } from '../helpers/task-startup-fixture.js'
 import { mountNativeExecutor } from '../helpers/native-tools.js'
 /** Direct modular Core host lifecycle through real native queued turns. Only finite
@@ -63,7 +64,7 @@ test(`direct Core queued ${uncertain} uncertainty preserves current authority du
   try {
     await mkdir(join(dir, '.git'))
     await writeFile(join(dir, 'PLAN.md'), 'PRESERVE_CURRENT_WORKING_TASK')
-    for (const plugin of [fsLocal, workingDirectory, llm, sessions, projection, prompt, tools, agents, skills, commands]) {
+    for (const plugin of [fsLocal, workingDirectory, llm, ...await sessionServiceModules(sessions), projection, prompt, tools, agents, skills, commands]) {
       const config = plugin === fsLocal ? { cwd: dir } : plugin === workingDirectory ? { defaultDirectory: dir }
         : plugin === prompt ? { persona: '' } : undefined
       fibers.push(await ctx.plugin(plugin.default, config))

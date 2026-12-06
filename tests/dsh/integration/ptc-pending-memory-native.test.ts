@@ -1,3 +1,4 @@
+import { sessionServiceModules } from '../helpers/session-modules.mjs'
 import { answerFixtureScope } from '../helpers/intake-fixture.js'
 import { answerTaskStartup } from '../helpers/task-startup-fixture.js'
 import { interpretedPreparation } from '../helpers/coding-script.js'
@@ -49,7 +50,7 @@ async function runPendingMemory(hostMode: 'core' | 'full') {
     }
     const runtimePlugins: any[][] = []
     for (const [name, config] of [['dsh-fs-local', { cwd: root }], ['dsh-working-directory', { defaultDirectory: root }], ['dsh-subprocess-local', undefined], ['dsh-sandbox-local', undefined], ['dsh-sandbox-policy', { mode: 'read-only', workspaceRoot: root }], ['dsh-ptc-runtime-node', { timeoutMs: 10000 }]] as const) runtimePlugins.push([(await load(name)).default, config])
-    for (const [plugin, config] of [[llm.default], [sessions.default], [projections.default], [prompt.default, { persona: '' }], ...runtimePlugins,
+    for (const [plugin, config] of [[llm.default], ...(await sessionServiceModules(sessions)).map(module => [module.default]), [projections.default], [prompt.default, { persona: '' }], ...runtimePlugins,
       [tools.default], [agents.default], [skills.default], [commands.default], [loop.default, { agents: [] }]]) {
       if (plugin === tools.default) { await mountToolExecutor(ctx, tools, packages!, 'ptc', fibers); continue }
       const fiber = ctx.plugin(plugin, config); fibers.push(fiber); await fiber

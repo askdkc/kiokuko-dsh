@@ -1,3 +1,4 @@
+import { sessionServiceModules } from '../../helpers/session-modules.mjs'
 import { captureToolStep } from '../../../../src/dsh/tool-registry.js'
 import { toolSchemas } from '../../../../src/dsh/tool-registry.js'
 import assert from 'node:assert/strict'
@@ -193,7 +194,7 @@ for (const executionMode of ['development', 'protected'] as const) test(`current
   const db = new NodeSqliteAdapter(join(root, 'db'), new DatabaseSync(join(root, 'db'))); migrateDatabase(db)
   let surface: any, handle: any
   try {
-    for (const plugin of [llm.default, sessions.default, projections.default, prompt.default, tools.default, native, agents.default]) fibers.push(await ctx.plugin(plugin, {}))
+    for (const plugin of [llm.default, ...(await sessionServiceModules(sessions)).map(module => module.default), projections.default, prompt.default, tools.default, native, agents.default]) fibers.push(await ctx.plugin(plugin, {}))
     fibers.push(await ctx.plugin(loop.default, { agents: [] }))
     fibers.push(await ctx.plugin({ name: 'turn-commands', apply(c: any) { c.provide('commands', { register(definition: any) { commands.set(definition.name, definition); return () => commands.delete(definition.name) } }) } }))
     // Only the external model is scripted; session creation, pre-step hooks,

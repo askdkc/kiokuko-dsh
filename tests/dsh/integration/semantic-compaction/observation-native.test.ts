@@ -1,3 +1,4 @@
+import { sessionServiceModules } from '../../helpers/session-modules.mjs'
 import { toolSchemas } from '../../../../src/dsh/tool-registry.js'
 import { mountNativeTools } from '../../helpers/native-tools.js'
 import { collectReviewEvidence } from '../../../../src/memory/review/evidence.js'
@@ -54,7 +55,7 @@ for (const shape of ['lines','single-line'] as const) for (const mode of ['auto'
   else script.push(mock.textResponse('Evidence written.'))
   class Provider extends mock.MockAdapter { override async resolveModel(provider: string, model: string) { return { provider, id: model, name: model, context: { contextWindow: 200000 } } } }
   const provider = new Provider(script)
-  for (const plugin of [llm, sessions, projection, prompt, workingDirectory, tools, registry, meter]) { if (plugin === tools) await mountNativeTools(ctx, tools, process.env.KIOKUKO_DSH_PACKAGE_ROOT!, fibers); else fibers.push(await ctx.plugin(plugin.default, plugin === prompt ? { persona: '' } : plugin === workingDirectory ? { defaultDirectory: root } : undefined)) }
+  for (const plugin of [llm, ...await sessionServiceModules(sessions), projection, prompt, workingDirectory, tools, registry, meter]) { if (plugin === tools) await mountNativeTools(ctx, tools, process.env.KIOKUKO_DSH_PACKAGE_ROOT!, fibers); else fibers.push(await ctx.plugin(plugin.default, plugin === prompt ? { persona: '' } : plugin === workingDirectory ? { defaultDirectory: root } : undefined)) }
   fibers.push(await ctx.plugin(loop.default, { agents: [] }))
   fibers.push(await ctx.plugin(compaction.default, { thresholdRatio: .8, retainTokens: 1000 }))
   fibers.push(await ctx.plugin(fsLocal.default, { cwd: root }))

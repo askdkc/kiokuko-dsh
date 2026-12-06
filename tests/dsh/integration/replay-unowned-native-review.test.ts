@@ -1,3 +1,4 @@
+import { sessionServiceModules } from '../helpers/session-modules.mjs'
 import { mountNativeTools } from "../helpers/native-tools.js";
 import assert from "node:assert/strict";
 import test, { mock } from "node:test";
@@ -85,6 +86,10 @@ test("actual unowned native Bash -> final answer -> approved repository learning
       "tool-bash",
     ]) {
       const plugin = await load(name);
+      if (name === 'session') {
+        for (const service of await sessionServiceModules(plugin, packages)) fibers.push(await ctx.plugin(service.default))
+        continue
+      }
       if(name==='tools'){
         await mountNativeTools(ctx,plugin,packages,fibers);
         continue;

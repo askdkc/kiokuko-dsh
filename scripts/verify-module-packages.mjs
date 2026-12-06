@@ -1,3 +1,4 @@
+import { pathToFileURL } from 'node:url'
 import { selectedDshRuntime } from './dsh-fixture-identity.mjs'
 import { completeVerification } from './verification-completion.mjs';
 import assert from 'node:assert/strict'
@@ -78,6 +79,9 @@ async function isolatedDependencies(packageRoot, dependencies) {
 // Install the selected test host beside the artifact: private Session and scope
 // identities cannot cross between the copied consumer and the source host.
 const hostServices = Object.fromEntries(['cordis', 'llm', 'session', 'session-projection', 'system-prompt', 'tools', 'agent', 'agent-loop', 'skill', 'commands', 'token-meter', 'compaction-basic', 'tool-registry-native'].map(name => [`@deepseek-ai/${name === 'cordis' ? name : `dsh-${name}`}`, '*']))
+
+const sessionContract = await import(pathToFileURL(join(nativeRoot, '@deepseek-ai/dsh-session/lib/index.js')).href)
+if (!sessionContract.Session) hostServices['@deepseek-ai/dsh-session-data-persisted'] = '*'
 
 try {
   const staged = join(work, 'staged'), report = await stageModules(staged)

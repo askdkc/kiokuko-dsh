@@ -1,3 +1,4 @@
+import { sessionServiceModules } from './session-modules.mjs'
 import { answerTaskStartup } from './task-startup-fixture.js'
 import { mountNativeTools } from './native-tools.js'
 import { intentFixtureDecisions } from './intent-decision-fixture.js'
@@ -80,7 +81,7 @@ export async function repeatedNativeHost(root: string, inputMode: FinalizationIn
   let roundLogSeq = 0
   let auxiliaryHook: ((request: any) => Promise<void>) | undefined
   let activeFault: RoundFault = {}, activeSession = ''
-  for (const plugin of [llm,session,projection,systemPrompt,tools,agents,skills]) { if (plugin === tools) await mountNativeTools(ctx, tools, packages, fibers); else fibers.push(await ctx.plugin(plugin.default, plugin === systemPrompt ? { persona: '' } : undefined)) }
+  for (const plugin of [llm,...await sessionServiceModules(session, packages),projection,systemPrompt,tools,agents,skills]) { if (plugin === tools) await mountNativeTools(ctx, tools, packages, fibers); else fibers.push(await ctx.plugin(plugin.default, plugin === systemPrompt ? { persona: '' } : undefined)) }
   fibers.push(await ctx.plugin(loop.default, { agents: [] }))
   ctx.llm.registerAdapter(['mock'], provider)
   // Use native process-tool names so verification intent exercises the real

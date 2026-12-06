@@ -1,3 +1,4 @@
+import { sessionServiceModules } from '../helpers/session-modules.mjs'
 import { answerTaskStartup } from '../helpers/task-startup-fixture.js'
 import { mountNativeExecutor } from '../helpers/native-tools.js'
 /** Fault-injected classifier with the real DecisionService and published native host/loop. */
@@ -41,7 +42,7 @@ for (const fault of ['NONE', 'UNAVAILABLE', 'MALFORMED_RESPONSE'] as const) for 
         return { answers: 'malformed injected provider response' } as unknown as DecisionBatchResult
       } }), undefined, { onEvaluation: observation => observations.push(observation) })
     try {
-      for (const plugin of [llm, session, projection, prompt, tools, agents, skills]) {
+      for (const plugin of [llm, ...await sessionServiceModules(session), projection, prompt, tools, agents, skills]) {
         const fiber = ctx.plugin(plugin.default, plugin === prompt ? { persona: '' } : undefined); fibers.push(fiber); await fiber
       }
       await mountNativeExecutor(ctx, process.env.KIOKUKO_DSH_PACKAGE_ROOT!, fibers)

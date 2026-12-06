@@ -1,3 +1,4 @@
+import { sessionServiceModules } from '../helpers/session-modules.mjs'
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises'
@@ -40,7 +41,7 @@ for (const mode of ['core', 'adapter'] as const) for (const [changes, timing] of
     let handle: { dispose(): Promise<unknown> } | undefined
     try {
       await mkdir(join(root, '.git'))
-      for (const plugin of [llm, session, projection, prompt, tools, agents, skills, commands]) fibers.push(await ctx.plugin(plugin.default, plugin === prompt ? { persona: '' } : undefined))
+      for (const plugin of [llm, ...await sessionServiceModules(session), projection, prompt, tools, agents, skills, commands]) fibers.push(await ctx.plugin(plugin.default, plugin === prompt ? { persona: '' } : undefined))
       await mountNativeExecutor(ctx, packages, fibers)
       fibers.push(await ctx.plugin(loop.default, { agents: [] }))
       fibers.push(await ctx.plugin({ name: 'memory-race-questions', apply(c: any) { return c.provide('userQuestions', { async ask(request: any) {

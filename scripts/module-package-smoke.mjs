@@ -1,3 +1,4 @@
+import { sessionServiceModules } from '../tests/dsh/helpers/session-modules.mjs'
 import { answerFixtureScope } from '../tests/dsh/helpers/intake-fixture.ts'
 import { answerTaskStartup } from '../tests/dsh/helpers/task-startup-fixture.ts'
 import { mountNativeTools, executeNativeTool } from '../tests/dsh/helpers/native-tools.ts'
@@ -29,8 +30,9 @@ const [cordis, llm, session, projection, systemPrompt, tools, agents, loop, skil
     ? { default: await import(pathToFileURL(join(packageRoot, 'dist/dsh/harness/index.js')).href) }
     : import(pathToFileURL(join(nativeRoot, '@deepseek-ai', name === 'cordis' ? name : `dsh-${name}`, 'lib/index.js')))))
 const consumerRequire = createRequire(join(packageRoot, 'package.json'))
-const peerSession = await import(pathToFileURL(consumerRequire.resolve('@deepseek-ai/dsh-session')).href)
-assert.equal(session.Session, peerSession.Session, 'host and plugin must share one physical Session module')
+const sessionServices = await sessionServiceModules(session, nativeRoot)
+const peerStore = await import(pathToFileURL(consumerRequire.resolve(session.Session ? '@deepseek-ai/dsh-session' : '@deepseek-ai/dsh-session-store')).href)
+assert.equal(sessionServices[0].Session, peerStore.Session, 'host and plugin must share one physical Session module')
 class FixtureModel extends llm.LlmAdapter {
   requests = []
   script = []
@@ -95,7 +97,7 @@ globalThis.fetch = async (_url, init) => {
   })) })
 }
 try {
-  for (const plugin of [llm, session, projection, systemPrompt, tools, agents, skills, commands, tokenMeter]) { if (plugin === tools) await mountNativeTools(ctx, tools, nativeRoot, fibers); else fibers.push(await ctx.plugin(plugin.default, plugin === systemPrompt ? { persona: '' } : undefined)) }
+  for (const plugin of [llm, ...sessionServices, projection, systemPrompt, tools, agents, skills, commands, tokenMeter]) { if (plugin === tools) await mountNativeTools(ctx, tools, nativeRoot, fibers); else fibers.push(await ctx.plugin(plugin.default, plugin === systemPrompt ? { persona: '' } : undefined)) }
   fibers.push(await ctx.plugin(loop.default, { agents: [] }))
   fibers.push(await ctx.plugin({ name: 'module-questions', apply(context) { context.provide('userQuestions', { async ask(request) { const question = request.questions[0]; questions.push(question.id); const scopeAnswer = answerFixtureScope(request); if (scopeAnswer) return scopeAnswer; if (question.id.startsWith('repository-learning:')) { assert.equal(question.options[1].label, '今回は保存しない'); return { answers: [{ id: question.id, selected: ['今回は保存しない'] }] } }; if (question.id.startsWith('task-startup:')) { const answer = answerTaskStartup(request, 'decision ON / Lisp OFF'); assert.ok(!startupQuestions.has(question.id), 'same packed startup question must not repeat'); startupQuestions.add(question.id); return answer }; if (question.id === 'taskType') return { answers: [{ id: question.id, selected: ['文章作成'] }] }; if (question.id.startsWith('coding-lisp-') || question.id.startsWith('lisp-early-')) return { answers: [{ id: question.id, selected: ['使わない'] }] }; if (question.id === 'execution-mode') return { answers: [{ id: question.id, selected: ['通常実行'] }] }; throw new Error('Unexpected packed question: '+question.id) } }) } }))
   // The pressure fixture advertises a 20k window; leave space for a usable

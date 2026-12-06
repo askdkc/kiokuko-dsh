@@ -1,3 +1,4 @@
+import { createFixtureSession } from '../../helpers/session-modules.mjs'
 import { execFileSync } from 'node:child_process'
 import { mountNativeTools, executeNativeTool } from '../../helpers/native-tools.js'
 import {createServer} from 'node:http'
@@ -32,7 +33,7 @@ test('default development mode: native DSH, SBCL, shared file/process receipts, 
   const db=openConnection(join(base,'state.sqlite3'));migrateDatabase(db)
   const prepared=await prepareAgentTask(db,{requestId:'native-owned',cwd:root,dshSessionId:'owned-development',task:'Implement parser\n完了条件:\n- テストが成功する',completionMode:'enforce',profileHints:{taskType:'research',target:'src',expected:'verify',constraints:null},capabilities:[],skillDiscoveryMode:'off'})
   const runtime:any={executionJournalDirectory:join(base,'journal'),withDatabase:async(fn:any)=>fn(db)}
-  const session=sessions.Session.create('owned-development',[],{version:4,id:'owned-development',createdAt:Date.now(),isSeeded:false,cwd:root})
+  const session=await createFixtureSession(sessions, 'owned-development',[],{version:4,id:'owned-development',createdAt:Date.now(),isSeeded:false,cwd:root})
   session.append('turn/start',{turn:1})
   const agent:any={id:'owned-agent',session},ctx=new cordis.Context(),fibers:any[]=[],commands=new Map<string,any>()
   let plan=false

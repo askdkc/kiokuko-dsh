@@ -1,3 +1,4 @@
+import { sessionServiceModules } from '../helpers/session-modules.mjs'
 import { answerTaskStartup } from '../helpers/task-startup-fixture.js'
 import { mountNativeExecutor } from '../helpers/native-tools.js'
 /** Direct Core + native question service/model loop/owned effects. Provider and
@@ -83,7 +84,7 @@ for (const scenario of ['answered', 'reversed-answered', 'target-answered', 'dis
     try {
       await mkdir(join(dir, '.git'))
       await writeFile(join(dir, 'PLAN.md'), originalContent)
-      for (const plugin of [fsLocal, workingDirectory, llm, sessions, projection, prompt, tools, agents, skills, commands, questions]) {
+      for (const plugin of [fsLocal, workingDirectory, llm, ...await sessionServiceModules(sessions), projection, prompt, tools, agents, skills, commands, questions]) {
         const config = plugin === fsLocal ? { cwd: dir } : plugin === workingDirectory ? { defaultDirectory: dir }
           : plugin === prompt ? { persona: '' } : undefined
         fibers.push(await ctx.plugin(plugin.default, config))

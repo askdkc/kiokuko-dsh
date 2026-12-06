@@ -1,3 +1,4 @@
+import { sessionServiceModules } from '../../helpers/session-modules.mjs'
 import { captureToolStep, toolSchemas } from '../../../../src/dsh/tool-registry.js'
 import { mountNativeTools, executeNativeTool } from '../../helpers/native-tools.js'
 import assert from 'node:assert/strict'
@@ -35,7 +36,7 @@ for (const mode of ['persistent', 'task'] as const) test(`Lisp ${mode}: native q
   let surface: Awaited<ReturnType<typeof mountLispSurface>> | undefined
   const handles: any[] = []
   try {
-    for (const [plugin, config] of [[llm.default], [session.default], [projections.default], [prompt.default, { persona: '' }], [tools.default], [agents.default], [commands.default], [loop.default, { agents: [] }], [questions.default], [ask], [plan.default, { section: 'Use exit_plan_mode to submit the complete plan.' }]] as any[]) {
+    for (const [plugin, config] of [[llm.default], ...(await sessionServiceModules(session)).map(module => [module.default]), [projections.default], [prompt.default, { persona: '' }], [tools.default], [agents.default], [commands.default], [loop.default, { agents: [] }], [questions.default], [ask], [plan.default, { section: 'Use exit_plan_mode to submit the complete plan.' }]] as any[]) {
       if (plugin === tools.default) { await mountNativeTools(ctx, tools, packages!, fibers); continue }
       const fiber = ctx.plugin(plugin, config); fibers.push(fiber); await fiber
     }

@@ -1,3 +1,4 @@
+import { createFixtureSession } from '../helpers/session-modules.mjs'
 import { executeNativeTool, mountNativeTools } from '../helpers/native-tools.js'
 /** Real published DSH tool registry and local Bash implementation. Only host
  * admission is doubled so one recoverable preparation error is deterministic. */
@@ -29,7 +30,7 @@ for (const mode of ['automatic', 'retry', 'unowned', 'authority-unavailable', 'a
       if (name === 'dsh-tools') await mountNativeTools(ctx, plugin, packages, fibers)
       else fibers.push(await ctx.plugin(plugin.default ?? plugin, config))
     }
-    const session = sessions.Session.create(sessions.SessionId('nonblocking-retry'), [], { version: 4, id: 'nonblocking-retry', createdAt: 1, isSeeded: false, cwd: root })
+    const session = await createFixtureSession(sessions, sessions.SessionId('nonblocking-retry'), [], { version: 4, id: 'nonblocking-retry', createdAt: 1, isSeeded: false, cwd: root })
     const agent = { id: 'nonblocking-agent', session, ctx }
     const task = 'Continue inspecting the current local shell environment with printf; do not edit project files.'
     const messages = [{ id: 'human-request', role: 'user', source: { kind: 'user' }, content: [{ type: 'text', text: task }] }]

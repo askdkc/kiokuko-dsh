@@ -1,3 +1,4 @@
+import { sessionServiceModules } from '../../helpers/session-modules.mjs'
 import { answerFixtureScope } from '../../helpers/intake-fixture.js'
 import { answerTaskStartup } from '../../helpers/task-startup-fixture.js'
 import { mountNativeTools } from '../../helpers/native-tools.js'
@@ -43,7 +44,7 @@ test(`real DSH continuity ${continuity}: final requests after compaction and sam
   const nativeErrors:string[]=[]
   ctx.on('agent/error',(event:any)=>nativeErrors.push(String(event.error?.stack??event.error)),{global:true})
   const fibers: any[] = []
-  for (const [plugin, config] of [[llm.default], [session.default], [projection.default], [systemPrompt.default, { persona: '' }],
+  for (const [plugin, config] of [[llm.default], ...(await sessionServiceModules(session)).map(module => [module.default]), [projection.default], [systemPrompt.default, { persona: '' }],
     [workingDirectory.default, { defaultDirectory: root }], [fsLocal.default, { cwd: root }], [tools.default], [agents.default], [skills.default], [loop.default, { agents: [] }]]) {
     if (plugin === tools.default) { await mountNativeTools(ctx, tools, packageRoot!, fibers); continue }
       const fiber = ctx.plugin(plugin, config); fibers.push(fiber); await fiber
