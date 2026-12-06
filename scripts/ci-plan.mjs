@@ -128,6 +128,7 @@ export function createCiPlan(contract, request, identity) {
   for (const lane of lanes) {
     const checks = lanePlan(contract, result, lane.id).checks;
     lane.fixture = checks.some(check => check.requires?.includes('dsh-native'));
+    lane.cli = checks.some(check => ['dsh-cli-profile', 'dsh-cli-packed'].includes(check.id));
     lane.sbcl = checks.some(check => check.requires?.includes('sbcl'));
     lane.browser = lane.selectors.some(selector => selector.profile === 'browser');
     lane.pnpm = checks.some(check => check.requires?.includes('pnpm')) || lane.browser;

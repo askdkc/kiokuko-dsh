@@ -25,3 +25,11 @@ An explicit `KIOKUKO_DSH_SOURCE_ROOT` is preserved, but its manifest identity mu
 match the selected package view. `KIOKUKO_EXPECTED_DSH_SHA` additionally requires
 the exact staged upstream commit. Release versions and lockfiles remain identity
 and reproducibility data, not arbitrary compatibility gates.
+
+
+The source and packed CLI checks use the `askdkc/dsh-cli` commit pinned in
+`.github/workflows/ci.yml`. To run them locally, check out that commit at
+`.artifacts/dsh-cli`, initialize its submodules recursively, and run
+`pnpm install --frozen-lockfile --ignore-scripts` followed by `pnpm compile`
+in that checkout. The historical npm fixture still supplies the PTY and
+headless terminal dependencies.

@@ -28,7 +28,7 @@ try {
   if (childEnv.KIOKUKO_VERIFY_COMPLETION_FILE) childEnv.KIOKUKO_VERIFY_COMPLETION_FILE = join(dirname(childEnv.KIOKUKO_VERIFY_COMPLETION_FILE), 'cli-child/completion.json')
   const result = await exec(process.execPath, [join(root, 'scripts/verify-cli-profile.mjs'),
     join(selected.packageRoot, '@deepseek-ai/dsh/lib/bin.js'),
-    join(selected.packageRoot, '@askdkc/dsh-cli/package.json'), plugin,
+    join(root, '.artifacts/dsh-cli/package.json'), plugin,
     fixture, fixture, join(temporary, 'profile'), 'source'],
     { cwd: root, env: childEnv, timeout: 600000, maxBuffer: 16 * 1024 ** 2 })
   // The child independently verifies the loaded factory hash and retained session.

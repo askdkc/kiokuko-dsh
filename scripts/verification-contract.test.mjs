@@ -381,8 +381,12 @@ test('CI workflow schedules the explicit selected plan and retains blocking full
   assert.deepEqual(depot.jobs['dsh-build'],jobs['dsh-build']);
   assert.deepEqual(depot.jobs.verify.needs,jobs.verify.needs);
   assert.equal(jobs.checks.steps.find(s=>s.run?.includes('scripts/verify.mjs --ci-plan')).env.KIOKUKO_EXPECTED_DSH_SHA,'${{ needs.select.outputs.dsh_sha }}');
+  const cliCheckout=jobs.checks.steps.find(s=>s.with?.repository==='askdkc/dsh-cli');
+  assert.match(cliCheckout.with.ref,/^[0-9a-f]{40}$/);
+  assert.equal(cliCheckout.with.submodules,'recursive');
+  assert.deepEqual(cliCheckout,depot.jobs.checks.steps.find(s=>s.with?.repository==='askdkc/dsh-cli'));
   const cli=actual.checks.find(c=>c.id==='dsh-cli-profile');assert.equal(cli.argv[1],'scripts/verify-cli-profile.mjs');assert.equal(cli.argv.at(-1),'source');
-  assert.deepEqual(cli.completionEvidence,{profile:'dsh-cli',interactive:true,cliVersion:'0.14.11',sourceEntry:true});
+  assert.deepEqual(cli.completionEvidence,{profile:'dsh-cli',interactive:true,cliVersion:'0.14.24',sourceEntry:true});
   assert.ok(actual.checks.find(c=>c.id==='verification-contract').profiles.includes('semantic'));
   const aggregate=jobs.verify;assert.deepEqual(aggregate.needs,requiredJobs);assert.equal(aggregate.if,'always()');
   const gate=aggregate.steps.find(s=>s.run?.includes('scripts/verify-ci-results.mjs'));assert.equal(gate.env.NEEDS_JSON,'${{ toJSON(needs) }}');assert.ok(gate.run.includes('--ci-plan'));

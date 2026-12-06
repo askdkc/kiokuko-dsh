@@ -510,7 +510,7 @@ runtime errors fail the runner rather than count as successful acceptance.
 
 The same runner also has an explicit `source` stage for the existing Linux
 consumer lane and macOS runtime job. It loads the current Kiokuko build and the
-pinned `@askdkc/dsh-cli@0.14.11` bundle through source patch overlays, using the
+`@askdkc/dsh-cli` bundle built from the CI-pinned commit through source patch overlays, using the
 canonical DSH fixture and a private profile. This stage performs no package
 operations and does not prove installation or registry-update behavior. The
 npm/pnpm consumer checks and packed module/Skills checks remain separate.
