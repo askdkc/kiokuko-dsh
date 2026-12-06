@@ -213,7 +213,7 @@ jobs:
         uses: actions/checkout@v6
         with:
           repository: askdkc/dsh-cli
-          ref: e3fa3eac416a38bac5287999966297ede4db8134
+          ref: 23cb1dd3d42176a0dfa4ca57dfac60e8538bc8a4
           path: .artifacts/dsh-cli
           submodules: recursive
           persist-credentials: false
