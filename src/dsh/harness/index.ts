@@ -1,4 +1,5 @@
 import type { Context } from '@deepseek-ai/cordis'
+import { separateSessionStore } from '../session-records.js'
 import { z } from 'zod'
 import * as DshAgent from '@deepseek-ai/dsh-agent'
 import { KiokukoAgentFactory } from './factory.js'
@@ -7,7 +8,7 @@ import { kiokukoInboxProjection, kiokukoTurnBoundaries } from './projections.js'
 export { KiokukoAgentFactory, KiokukoHarnessAgent } from './factory.js'
 export { KiokukoHarnessLifecycle } from './lifecycle.js'
 export const name='kiokuko-harness'
-export const inject=['agents','sessions','llm','tools','systemPrompt','sessionProjections']
+export const inject=['agents','sessions',...(separateSessionStore ? ['sessionData'] : []),'llm','tools','systemPrompt','sessionProjections']
 export const Config=z.object({provider:z.string().optional(),model:z.string().optional(),maxSteps:z.number().int().positive().optional()}).default({})
 declare module '@deepseek-ai/cordis' { interface Context { kiokukoHarness: KiokukoAgentFactory } }
 export async function apply(ctx:Context,raw:z.input<typeof Config>={}) {

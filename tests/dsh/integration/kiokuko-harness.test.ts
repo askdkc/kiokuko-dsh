@@ -4,7 +4,8 @@ import {readFile} from 'node:fs/promises'
 import YAML from 'yaml'
 import { Context } from '@deepseek-ai/cordis'
 import Agents from '@deepseek-ai/dsh-agent'
-import Sessions, { SessionId } from '@deepseek-ai/dsh-session'
+import { sessionDataInjection, sessionPlugins } from '../helpers/session-runtime.js'
+import { SessionId } from '@deepseek-ai/dsh-session'
 import Projections from '@deepseek-ai/dsh-session-projection'
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
 import Tools from '@deepseek-ai/dsh-tools'
@@ -26,7 +27,7 @@ test('legacy compatibility overlay restores one stock factory and removes its Ki
 
 async function fixture(productionPlugin = false, maxSteps?: number, nativeTools = productionPlugin) {
   const ctx = new Context(), requests: unknown[] = []
-  for (const plugin of [Llm, Sessions, Projections, Agents]) await ctx.plugin(plugin)
+  for (const plugin of [Llm, ...sessionPlugins, Projections, Agents]) await ctx.plugin(plugin)
   if (nativeTools) for (const plugin of [SystemPrompt, Tools]) await ctx.plugin(plugin)
   if (nativeTools) await ctx.plugin(NativeExecutor)
   ctx.llm.registerAdapter(['harness-fixture'], new class extends LlmAdapter {
@@ -40,13 +41,40 @@ async function fixture(productionPlugin = false, maxSteps?: number, nativeTools 
   }())
   let factory!: KiokukoAgentFactory
   const limits = maxSteps === undefined ? {} : { maxSteps }
-  const plugin = productionPlugin ? await ctx.plugin(Harness, {provider:'harness-fixture',model:'contract-model',...limits}) : await ctx.plugin({name:'harness-contract',inject:['agents','sessions','llm',...(nativeTools?['tools','systemPrompt']:[])],apply(scope:Context) {
+  const plugin = productionPlugin ? await ctx.plugin(Harness, {provider:'harness-fixture',model:'contract-model',...limits}) : await ctx.plugin({name:'harness-contract',inject:['agents','sessions',...sessionDataInjection,'llm',...(nativeTools?['tools','systemPrompt']:[])],apply(scope:Context) {
     factory = new KiokukoAgentFactory(scope, { provider: 'harness-fixture', model: 'contract-model', ...limits })
     scope.agents.setFactory(factory)
   }})
   if (productionPlugin) factory = ctx.kiokukoHarness
   return { ctx, factory, requests, async close() { await factory.dispose(); await plugin.dispose(); await ctx.fiber.dispose() } }
 }
+
+test('a SessionData handoff closes exactly once on teardown or failed setup', { skip: !sessionDataInjection.length }, async () => {
+  const f = await fixture(true)
+  try {
+    for (const failSetup of [false, true]) {
+      const id = SessionId(`data-handoff-${failSetup}`)
+      const data = await f.ctx.sessionData.create(id)
+      const close = data.close.bind(data)
+      let closes = 0
+      data.close = async () => { closes++; await close() }
+      const result = f.ctx.agents.createFromData(data, {
+        mode: 'create',
+        setup() { if (failSetup) throw new Error('setup rejected') },
+      })
+      if (failSetup) {
+        await assert.rejects(result, /setup rejected/)
+      } else {
+        const handle = await result
+        assert.equal(handle.agent.session.id, id)
+        assert.equal(closes, 0)
+        await handle.dispose()
+      }
+      assert.equal(closes, 1)
+      assert.equal(f.ctx.sessions.get(id), undefined)
+    }
+  } finally { await f.close() }
+})
 
 for (const productionPlugin of [false, true]) for (const cancel of [false, true]) {
   test(`${productionPlugin ? 'plugin' : 'factory'} defaults let work ${cancel ? 'be cancelled' : 'finish'} beyond 128 steps`, async () => {

@@ -21,7 +21,8 @@ export async function recoveryRuntime(root) {
     native('dsh-tools'), native('dsh-agent'), import(new URL("./kiokuko-driver.mjs",import.meta.url).href), native('dsh-session-persistence-jsonl'), native('dsh-tool-registry-native'),
   ])
   const ctx = new Context(), requests = []
-  for (const plugin of [llm.default, sessions.default, projections.default, prompt.default, tools.default, agents.default]) await ctx.plugin(plugin)
+  const { sessionPlugins } = await import('./session-runtime.ts')
+  for (const plugin of [llm.default, ...sessionPlugins, projections.default, prompt.default, tools.default, agents.default]) await ctx.plugin(plugin)
   await ctx.plugin(executor)
   await ctx.plugin(persistence.default ?? persistence, { root: join(root, 'sessions') })
   await ctx.plugin(loop.default, { agents: [] })

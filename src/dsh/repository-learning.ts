@@ -109,7 +109,7 @@ function proposalText(proposal: TurnProposal): string {
   ].join('\n\n');
 }
 const SECTION = "memory:repository-learning";
-const sessionRecords = import("@deepseek-ai/dsh-session").catch(
+const sessionRecords = import("./session-records.js").catch(
   () => undefined,
 );
 const compactText = (value: unknown, limit = 1200): string => {

@@ -152,7 +152,7 @@ export class SessionRecovery {
     try { return await operation } finally { if (this.queues.get(input.sessionId) === operation) this.queues.delete(input.sessionId) }
   }
   private async restart(input: RecoveryInput): Promise<RecoveryResult> {
-    const { appendPluginRecord } = await import('@deepseek-ai/dsh-session')
+    const { appendPluginRecord } = await import('./session-records.js')
     const { session, agent } = await this.snapshot(input.sessionId)
     const events = session.snapshotEvents()
     const status = await this.inspect(input.sessionId)
@@ -227,7 +227,7 @@ export class SessionRecovery {
     // The public plugin can load without optional native model peers. Resolve
     // this dependency only for continuation, before capturing mutable state.
     const [{ createUserMessage, MessageId }, { appendPluginRecord }] = await Promise.all([
-      import('@deepseek-ai/dsh-llm'), import('@deepseek-ai/dsh-session'),
+      import('@deepseek-ai/dsh-llm'), import('./session-records.js'),
     ])
     const agent = await this.activate(input.sessionId)
     const events = agent.session.snapshotEvents()

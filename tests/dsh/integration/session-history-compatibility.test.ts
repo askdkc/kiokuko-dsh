@@ -29,6 +29,8 @@ import type { DshDatabaseOperation } from '../../../src/dsh/runtime.js'
 const packageRoot = process.env.KIOKUKO_DSH_PACKAGE_ROOT ?? join(process.cwd(), 'tests/fixtures/dsh-runtime/node_modules')
 const sourceRoot = process.env.KIOKUKO_DSH_SOURCE_ROOT
 const sourceModules: Record<string, string> = { cordis: 'vendor/cordis', 'dsh-session': 'packages/core/session',
+  'dsh-session-store': 'packages/core/session-store', 'dsh-session-data': 'packages/core/session-data',
+  'dsh-session-data-persisted': 'packages/session/session-data-persisted',
   'dsh-session-persistence-jsonl': 'packages/session/session-persistence-jsonl', 'dsh-session-query': 'packages/session-query/session-query',
   'dsh-llm': 'packages/llm/llm', 'dsh-session-projection': 'packages/session/session-projection',
   'dsh-system-prompt': 'packages/core/system-prompt', 'dsh-tools': 'packages/core/tools',
@@ -58,7 +60,10 @@ function rows() {
 }
 
 async function fixture(compression: 'zstd' | 'none' = 'zstd') {
-  const [cordis, jsonlModule, session] = await Promise.all(['cordis', 'dsh-session-persistence-jsonl', 'dsh-session'].map(name => import((['agent-loop','dsh-agent-loop'].includes(name) ? new URL("../helpers/kiokuko-driver.mjs",import.meta.url).href : pathToFileURL(modulePath(name)).href))))
+  const load = (name: string) => import(pathToFileURL(modulePath(name)).href)
+  const [cordis, jsonlModule, sessionContract] = await Promise.all(['cordis', 'dsh-session-persistence-jsonl', 'dsh-session'].map(load))
+  const splitStore = !sessionContract.Session
+  const session = splitStore ? await load('dsh-session-store') : sessionContract
   const root = await mkdtemp(join(tmpdir(), 'kiokuko-legacy-history-'))
   const ctx = new cordis.Context()
   const jsonl = jsonlModule.default ?? jsonlModule
@@ -89,9 +94,17 @@ async function fixture(compression: 'zstd' | 'none' = 'zstd') {
       await writeFile(path, original)
       return { id, path, currentPath, original, header, events }
     },
+    async replayRestore(id: string, loaded: Awaited<ReturnType<typeof restored>>) {
+      const { events, eventState } = loaded.state
+      if (!splitStore) return session.Session.fromRestore(id, events, loaded.header, loaded.inherited, eventState)
+      const { ArraySessionData } = await load('dsh-session-data')
+      const log = sessionContract.checkSessionLog(id, loaded.header, events, loaded.inherited, eventState)
+      return session.Session.fromData(new ArraySessionData(log), { mode: 'restore' })
+    },
     async mountSessionQuery() {
-      for (const name of ['dsh-session', 'dsh-session-projection', 'dsh-session-query']) {
-        const plugin = await import(pathToFileURL(modulePath(name)).href)
+      const services = splitStore ? ['dsh-session-store', 'dsh-session-data-persisted'] : ['dsh-session']
+      for (const name of [...services, 'dsh-session-projection', 'dsh-session-query']) {
+        const plugin = await load(name)
         const service = ctx.plugin(plugin.default ?? plugin)
         disposers.push(() => service.dispose())
         await service
@@ -664,7 +677,7 @@ for (const compression of ['zstd', 'none'] as const) test(`normal history open r
       const expected = old.events.map(row => types.includes(row.type) ? { ...row, ignorable: true } : row)
       assert.deepEqual(loaded.state.events, expected)
       assert.deepEqual(await readFile(`${old.path}.bak`), old.original)
-      f.session.Session.fromRestore(old.id, loaded.state.events, loaded.header, loaded.inherited, loaded.state.eventState)
+      await f.replayRestore(old.id, loaded)
       const repaired = await readFile(old.path)
       await restored(f.backend, old.id)
       assert.deepEqual(await readFile(old.path), repaired, 'a second open does not rewrite history')
@@ -841,7 +854,7 @@ test('startup continues past a failed ID and runs again on plugin reload', optio
   } finally { await f.close() }
 })
 
-test('startup removes only confirmed identity mismatches and keeps workspace files', options, async () => {
+test('startup quarantines only confirmed identity mismatches and keeps workspace files', options, async () => {
   const f = await fixture()
   const originalStat = f.backend.stat
   try {
@@ -862,7 +875,10 @@ test('startup removes only confirmed identity mismatches and keeps workspace fil
     assert.equal(check.failed, 5)
     assert.equal(check.failures.filter(failure => brokenIds.has(failure.id) && /Legacy session identity mismatch/.test(failure.error)).length, 4)
     assert.deepEqual(new Set(check.mismatches.map(item => item.id)), brokenIds)
-    for (const item of broken) await assert.rejects(access(item.path), { code: 'ENOENT' })
+    for (const item of broken) {
+      assert.deepEqual(await readFile(`${item.path}.quarantine`), item.original)
+      await assert.rejects(access(item.path), { code: 'ENOENT' })
+    }
     assert.deepEqual(await readFile(healthy.path), healthy.original)
     assert.deepEqual(await readFile(unrelated.path), unrelated.original)
     assert.equal(await readFile(userFile, 'utf8'), 'keep this file')
@@ -878,7 +894,7 @@ test('startup removes only confirmed identity mismatches and keeps workspace fil
   } finally { f.backend.stat = originalStat; await f.close() }
 })
 
-test('v4 native location deletes only the selected historical generation', async () => {
+test('v4 native location quarantines only the selected historical generation', async () => {
   const root = await mkdtemp(join(tmpdir(), 'kiokuko-v4-mismatch-'))
   try {
     const userFile = join(root, 'user-notes.txt')
@@ -907,7 +923,14 @@ test('v4 native location deletes only the selected historical generation', async
             mtimeNs: String(file.mtimeNs), ctimeNs: String(file.ctimeNs),
           } }] }
       }
+      const quarantine = `${path}.quarantine`
+      await writeFile(quarantine, 'previous quarantine')
       await cleanupSessionMismatches(backend, await check(), new AbortController().signal)
+      assert.equal(await readFile(path, 'utf8'), 'historical log')
+      assert.equal(await readFile(quarantine, 'utf8'), 'previous quarantine')
+      await rm(quarantine)
+      await cleanupSessionMismatches(backend, await check(), new AbortController().signal)
+      assert.equal(await readFile(quarantine, 'utf8'), 'historical log')
       await assert.rejects(access(path), { code: 'ENOENT' })
       await writeFile(path, 'replacement log')
       const stale = await check()

@@ -1,4 +1,4 @@
-import { lstat, open, readdir, realpath, unlink } from 'node:fs/promises'
+import { link, lstat, open, readdir, realpath, unlink } from 'node:fs/promises'
 import { basename, dirname, isAbsolute, sep } from 'node:path'
 import type { SessionHistoryCheck } from './session-history-compatibility.js'
 
@@ -50,8 +50,8 @@ function matchesScannedFile(file: { dev: bigint; ino: bigint; size: bigint; mtim
     && String(file.ctimeNs) === identity.ctimeNs
 }
 
-/** Delete only the exact native artifact still rejected for this session ID. */
-async function removeMismatchHistory(backend: MismatchCleanupBackend, mismatch: SessionHistoryCheck['mismatches'][number], signal: AbortSignal): Promise<boolean> {
+/** Quarantine only the exact native artifact still rejected for this session ID. */
+async function quarantineMismatchHistory(backend: MismatchCleanupBackend, mismatch: SessionHistoryCheck['mismatches'][number], signal: AbortSignal): Promise<boolean> {
   const { id, path, identity } = mismatch
   signal.throwIfAborted()
   const listed = (await backend.list()).filter(row => row.header.id === id)
@@ -88,11 +88,28 @@ async function removeMismatchHistory(backend: MismatchCleanupBackend, mismatch: 
     const latest = await lstat(path, { bigint: true })
     if (!matchesScannedFile(latest, identity)) throw new Error('Session log changed during cleanup')
     signal.throwIfAborted()
-    await unlink(path)
-    if (process.platform !== 'win32') {
-      const directory = await open(parent, 'r')
-      try { await directory.sync() } finally { await directory.close() }
+    // DSH ignores this suffix. link() reserves it without replacing existing history.
+    const quarantine = `${path}.quarantine`
+    try {
+      await link(path, quarantine)
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error
+      // A previous run may have stopped after creating the quarantine link.
     }
+    const directory = process.platform === 'win32' ? undefined : await open(parent, 'r')
+    try {
+      await directory?.sync()
+      const saved = await lstat(quarantine, { bigint: true })
+      // Creating a hard link changes ctime. Recheck the remaining identity fields.
+      const active = await lstat(path, { bigint: true })
+      if (saved.dev !== latest.dev || saved.ino !== latest.ino || active.dev !== saved.dev
+        || active.ino !== saved.ino || active.size !== latest.size || active.mtimeNs !== latest.mtimeNs) {
+        throw new Error('Quarantine does not match the scanned session log')
+      }
+      signal.throwIfAborted()
+      await unlink(path)
+      await directory?.sync()
+    } finally { await directory?.close() }
     return true
   } finally { await lease.release() }
 }
@@ -103,8 +120,8 @@ export async function cleanupSessionMismatches(backend: MismatchCleanupBackend, 
   for (const mismatch of check.mismatches) {
     if (signal.aborted) return
     try {
-      if (await removeMismatchHistory(backend, mismatch, signal)) {
-        console.info(`[kiokuko-dsh] [info] Removed mismatched session history for ${JSON.stringify(mismatch.id)}`)
+      if (await quarantineMismatchHistory(backend, mismatch, signal)) {
+        console.info(`[kiokuko-dsh] [info] Quarantined mismatched session history for ${JSON.stringify(mismatch.id)}`)
       }
     } catch (error) {
       if (signal.aborted) return

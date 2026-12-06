@@ -3,7 +3,8 @@ import test from 'node:test'
 import { resolve } from 'node:path'
 import { Context } from '@deepseek-ai/cordis'
 import Agents from '@deepseek-ai/dsh-agent'
-import Sessions, { SessionId } from '@deepseek-ai/dsh-session'
+import { sessionDataInjection, sessionPlugins } from '../helpers/session-runtime.js'
+import { SessionId } from '@deepseek-ai/dsh-session'
 import Projections from '@deepseek-ai/dsh-session-projection'
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
 import * as Tools from '@deepseek-ai/dsh-tools'
@@ -20,14 +21,14 @@ const policy = { mode: 'normal' as const, maxRetries: 1, retryableCodes: ['TRANS
 // Real factory and native executor; existing helper supports both installed Tools APIs.
 async function fixture(stream: (options: any) => AsyncGenerator<StreamChunk>) {
   const ctx = new Context(), fibers: any[] = []
-  for (const plugin of [Llm, Sessions, Projections, Agents, SystemPrompt]) fibers.push(await ctx.plugin(plugin))
+  for (const plugin of [Llm, ...sessionPlugins, Projections, Agents, SystemPrompt]) fibers.push(await ctx.plugin(plugin))
   await mountNativeTools(ctx, Tools, resolve('node_modules'), fibers)
   ctx.llm.registerAdapter(['transport-fixture'], new class extends LlmAdapter {
     override providerRetryPolicy() { return policy }
     stream(options: any) { return stream(options) }
   }())
   let factory!: KiokukoAgentFactory
-  fibers.push(await ctx.plugin({ name: 'transport-factory-contract', inject: ['agents', 'sessions', 'llm', 'tools', 'systemPrompt'],
+  fibers.push(await ctx.plugin({ name: 'transport-factory-contract', inject: ['agents', 'sessions', ...sessionDataInjection, 'llm', 'tools', 'systemPrompt'],
     apply(scope: Context) {
       factory = new KiokukoAgentFactory(scope, { provider: 'transport-fixture', model: 'contract-model' })
       scope.agents.setFactory(factory)
