@@ -33,6 +33,13 @@ export interface HarnessOptions extends AgentOptions {
 type ModelStepResult = 'continue' | 'completed' | 'max-tokens' | { partialAnswer: string }
 const MAX_OUTPUT_CONTINUATIONS = 3
 
+// A full-window output default leaves the native compactor no input budget.
+// Reserve at most a quarter of the window for the next generated response.
+function boundedOutputDefault(cap: number | undefined, window: number | undefined): number | undefined {
+  if (cap === undefined || !window || cap < window) return undefined
+  return Math.max(1, Math.min(32_768, Math.floor(window / 4)))
+}
+
 /** Durable turn-failure facts under the current DSH contract: a caught
  * `LlmError` keeps its provider failure verbatim; anything else is flattened
  * into a bounded, redacted diagnostic instead of a sentinel that erases the
@@ -122,6 +129,7 @@ export class KiokukoHarnessAgent implements Agent {
   private driver: Promise<void>|undefined; private maintenance: Promise<unknown>|undefined; private abort: AbortController|undefined
   private ready=false; private disposed=false; private wake=false; private turn=0; private step=0; private streamRevision=0
   private claimedInputs:readonly UserMessage[]=[]
+  private checkRestoredHeader: boolean
   private headerSeen=false
   private runtimeContextSeen=false
   private systemSeq:SessionSeq|undefined;private systemText:string|undefined
@@ -132,6 +140,7 @@ export class KiokukoHarnessAgent implements Agent {
     this.id=session.id;this.options={...options};this.model=new KiokukoHarnessModel(session,this.options);this.scope=createScope(ownerCtx,this,parent?{parent}:{});this.ctx=this.scope.ctx
     this.dispatch=agentEvents(this.ctx,this);this.inbox=new KiokukoInbox(session,this.dispatch,seed)
     for(const e of seed){if(e.type==='turn/start')this.turn=e.data.turn;if(e.type==='request/header')this.headerSeen=true}
+    this.checkRestoredHeader = this.headerSeen
     this.runtimeContextSeen=seed.some(event=>event.type==='user/message'&&event.data.source.kind==='runtime-context')
     const head=seed.find(e=>e.seq===session.surface.nodes[0]);if(head?.type==='system/message'){this.systemSeq=head.seq;this.systemText=head.data.message.content.map(b=>b.type==='text'?b.text:'').join('')}
   }
@@ -252,6 +261,10 @@ export class KiokukoHarnessAgent implements Agent {
             const internal=await this.lifecycle.preStep(payload,async()=>({kind:'enter',messages}))
             decision=internal
             if(internal.kind==='enter') {
+              if (this.checkRestoredHeader) {
+                await this.restoreCompactionBudget(modelSelection, signal)
+                this.checkRestoredHeader = false
+              }
               const stepPayload={...payload,messages:internal.messages,modelSelection}
               decision=await this.dispatch.waterfall('agent/pre-step',stepPayload,async()=>internal)
               if(decision.kind==='reject'&&!handled&&!signal.aborted) {
@@ -316,6 +329,18 @@ export class KiokukoHarnessAgent implements Agent {
       this.abort=undefined
     } while(!this.disposed&&(this.wake||this.inbox.nextTurn.length>0))
   }
+  /** Native pre-step pressure reads the last durable header before new input is claimed. */
+  private async restoreCompactionBudget(selection: Readonly<ModelSelection>, signal: AbortSignal) {
+    const header = this.session.requestHeader()
+    if (!header?.adapterDefaults?.maxTokens || !sameSelection(selection, header.config)) return
+    // An unavailable historical model should still go through normal request routing.
+    const model = await this.ctx.llm.resolveModelInfo(selection.provider, selection.model, signal).catch(() => undefined)
+    signal.throwIfAborted()
+    const maxTokens = boundedOutputDefault(header.config.maxTokens, model?.context?.contextWindow)
+    if (maxTokens !== undefined && this.session.requestHeader() === header) {
+      this.session.append('request/header', { reason: 'change', header: { ...header, config: { ...header.config, maxTokens } } })
+    }
+  }
   private commitInput(message:UserMessage):void {
     if(message.source.kind==='runtime-context') {
       const previous=this.retainedRuntimeContextEvent(),retained=previous?.data,block=message.content[0]
@@ -350,13 +375,21 @@ export class KiokukoHarnessAgent implements Agent {
     const proposed:LlmCallConfig={...modelSelection,...(this.options.maxTokens?{maxTokens:this.options.maxTokens}:{})}
     const config=await this.dispatch.waterfall('agent/request',{turn:this.turn,step:this.step,signal},async()=>proposed)
     this.attemptedProvider=config.provider;this.retryPolicy=undefined
-    const prepared=await this.ctx.llm.prepareCall(config,signal)
+    let boundedDefault = false
+    const prepared=await this.ctx.llm.prepareCall(config,signal,(controls,model)=>{
+      if (controls.maxTokens !== undefined) return controls
+      const maxTokens = boundedOutputDefault(model.defaultMaxTokens, model.context?.contextWindow)
+      if (maxTokens === undefined) return controls
+      boundedDefault = true
+      return { ...controls, maxTokens }
+    })
     this.retryPolicy=prepared.retryPolicy
     const tools=assembly?.tools??[]
     // Preserve which native definitions this request actually admitted. The
     // host's live view removes revoked/replaced registrations during streaming.
     const admittedTools = new Set<string>((toolSet as { view?(scope: object): ReadonlyMap<string, unknown> } | undefined)?.view?.(this).keys() ?? [])
-    this.session.append('request/header',{header:{config:prepared.config,...(tools.length?{tools}:{}),...(Object.keys(prepared.adapterDefaults??{}).length?{adapterDefaults:prepared.adapterDefaults}:{})},reason:this.headerSeen?'change':'initial'})
+    const adapterDefaults = boundedDefault ? { ...prepared.adapterDefaults, maxTokens: true as const } : prepared.adapterDefaults
+    this.session.append('request/header',{header:{config:prepared.config,...(tools.length?{tools}:{}),...(Object.keys(adapterDefaults??{}).length?{adapterDefaults}:{})},reason:this.headerSeen?'change':'initial'})
     this.headerSeen=true
     const text=assembly?renderPrompt(assembly):''
     if(this.systemText!==text){const event=this.session.append('system/message',{turn:this.turn,step:this.step,message:createSystemMessage(text)},

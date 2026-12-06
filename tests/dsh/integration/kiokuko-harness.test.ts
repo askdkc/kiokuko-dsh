@@ -993,6 +993,47 @@ test('same-tick disposal rejects new input and never calls provider',async()=>{
   } finally {await f.close()}
 })
 
+for (const resume of [false, true]) test(`full-window output default permits automatic pressure compaction (legacy history: ${resume})`, async () => {
+  const f = await fixture(true)
+  const { default: TokenMeter } = await import('@deepseek-ai/dsh-token-meter')
+  const compactionPackage = '@deepseek-ai/dsh-compaction-basic'
+  const { default: BasicCompaction } = await import(compactionPackage)
+  try {
+    await f.ctx.plugin(TokenMeter)
+    await f.ctx.plugin(BasicCompaction)
+    const requests: string[] = []
+    f.ctx.llm.registerAdapter(['ink2mini'], new class extends LlmAdapter {
+      override async resolveModel(provider: string, model: string) {
+        return { provider, id: model, name: model, context: { contextWindow: 128000 }, defaultMaxTokens: 128000 }
+      }
+      async *stream(options: any) {
+        requests.push(options.purpose === 'compaction' ? 'summary' : 'conversation')
+        yield { type: 'block-start' as const, index: 0, blockType: 'text' as const }
+        yield { type: 'block-end' as const, index: 0, block: { type: 'text' as const, text: 'Earlier research concluded.' } }
+        yield { type: 'finish' as const, reason: { kind: 'stop' as const } }
+      }
+    }())
+    const options = { sessionId: SessionId('full-window-default'), agentOptions: { provider: 'ink2mini', model: 'qwen4-35b' } }
+    let handle = await f.ctx.agents.create(options)
+    for (const section of ['First source. ', 'Second source. ']) {
+      handle.agent.followup(stopRaceMessage(section.repeat(5500)))
+      await handle.agent.whenIdle()
+    }
+    if (resume) {
+      const seed = handle.agent.session.snapshotEvents().map(event => event.type === 'request/header'
+        ? { ...event, data: { ...event.data, header: { ...event.data.header, config: { ...event.data.header.config, maxTokens: 128000 }, adapterDefaults: { maxTokens: true as const } } } } : event)
+      await handle.dispose()
+      handle = await f.ctx.agents.create({ ...options, seed })
+    }
+    const { agent } = handle
+    agent.followup(stopRaceMessage('Continue the research.'))
+    await agent.whenIdle()
+    assert.deepEqual(requests, ['conversation', 'conversation', 'summary', 'conversation'])
+    assert.ok(agent.session.deriveMessages().some(m => m.role === 'user' && String(m.source.kind) === 'compact-checkpoint'))
+    assert.match(JSON.stringify(agent.session.deriveMessages().at(-2)), /Continue the research/)
+  } finally { await f.close() }
+})
+
 test('a capped answer continues in the same turn after native pressure compaction', async () => {
   const f = await fixture(true)
   const { default: TokenMeter } = await import('@deepseek-ai/dsh-token-meter')
