@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto'
-import { readAgenticReplayBlob } from './agenticreplay-blob.js'
+import { createDeltaSourceBudget, readAgenticReplayBlob } from './agenticreplay-blob.js'
 import { readdir } from 'node:fs/promises'
 import { join } from 'node:path'
 import { loadAgenticReplayLibrary, type Manifest, type TraceEvent } from './agenticreplay-libraries.js'
@@ -25,7 +25,7 @@ export async function resolveAgenticReplayEventsFile(dir: string): Promise<strin
 }
 /** Offset reader: at most one page of JSONL, never reads/skips the prefix. */
 export async function readAgenticReplayPage(dir: string, offset: number, previousSeq: number, maxEvents: number, maxBytes: number,
-  validatedBlobs = new Map<string, number>()) {
+  validatedBlobs = new Map<string, number>(), sourceBudget = createDeltaSourceBudget()) {
   const schema = await loadAgenticReplayLibrary('schema')
   const assertEvent: (value: unknown) => asserts value is TraceEvent = schema.assertEvent
   const isBlobRef = schema.isBlobRef
@@ -73,8 +73,13 @@ export async function readAgenticReplayPage(dir: string, offset: number, previou
             if (events.length === 0) throw new AgenticReplayError('timeline_blob_limit')
             break
           }
-          const bytes = await readAgenticReplayBlob(dir, ref, maxBytes - readBytes - blobBytes)
-          blobBytes += bytes.length
+          try {
+            await readAgenticReplayBlob(dir, ref, maxBytes - readBytes - blobBytes, sourceBudget)
+          } catch (error) {
+            if (events.length && error instanceof AgenticReplayError && error.code === 'timeline_blob_limit') break
+            throw error
+          }
+          blobBytes += ref.bytes
           validatedBlobs.set(ref.$blob, ref.bytes)
         }
         blobs.set(ref.$blob, ref.bytes)
@@ -117,6 +122,7 @@ export async function scanAgenticReplayVerifiedPrefix(
     ({ verifiedEvents, lastSeq, stop: reason })
   if (file.size > limits.maxBytes) return stop('limit', 0, -1)
   let offset = 0, seq = -1, verified = 0, spent = 0
+  const sourceBudget = createDeltaSourceBudget()
   let pageEvents = limits.maxPageEvents
   while (verified < limits.maxEvents) {
     const remaining = limits.maxBytes - spent
@@ -125,7 +131,7 @@ export async function scanAgenticReplayVerifiedPrefix(
     try {
       page = await readAgenticReplayPage(dir, offset, seq,
         Math.min(pageEvents, limits.maxEvents - verified),
-        Math.min(limits.maxPageBytes, remaining))
+        Math.min(limits.maxPageBytes, remaining), undefined, sourceBudget)
     } catch (error) {
       // A multi-event page reports one damaged line by failing the whole page.
       // Re-read the same offset one event at a time so the verified prefix survives.
@@ -180,10 +186,11 @@ export async function scanAgenticReplayTrace(dir: string, runId: string, maxInpu
   if (!manifest.ended_at || !manifest.counts || !manifest.integrity) throw new AgenticReplayError('trace_not_completed')
   let offset = 0, seq = -1, total = file.size
   const blobs = new Map<string, number>()
+  const sourceBudget = createDeltaSourceBudget()
   const validatedBlobs = new Map<string, number>()
   const hash = createHash('sha256')
   do {
-    const page = await readAgenticReplayPage(dir, offset, seq, Math.min(200, maxEvents + 1), Math.min(maxInputBytes + 1, 16_777_216), validatedBlobs)
+    const page = await readAgenticReplayPage(dir, offset, seq, Math.min(200, maxEvents + 1), Math.min(maxInputBytes + 1, 16_777_216), validatedBlobs, sourceBudget)
     offset = page.offset; seq = page.previousSeq
     hash.update(page.raw)
     if (seq + 1 > maxEvents) throw new AgenticReplayError('export_event_limit')

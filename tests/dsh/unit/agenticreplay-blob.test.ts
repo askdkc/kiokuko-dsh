@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { gzipSync } from 'node:zlib'
 import { readAgenticReplayBlob } from '../../../src/dsh/agenticreplay-blob.js'
+import { readAgenticReplayPage } from '../../../src/dsh/agenticreplay-files.js'
 import { AgenticReplayError, agenticReplayErrorCode } from '../../../src/dsh/agenticreplay-types.js'
 
 async function fixture(body = Buffer.from('ordinary blob 日本語\n'.repeat(100))) {
@@ -191,7 +192,7 @@ for (const unsafe of ['file-link', 'shard-link', 'file-mode', 'shard-mode'] as c
 for (const compressed of [false, true]) test(`private request delta reconstructs prefix, middle and suffix (gzip=${compressed})`, async () => {
   const f = await fixture(Buffer.from('first NEW last'))
   try {
-    const base = Buffer.from('first older request last')
+    const base = Buffer.from('first ' + 'x'.repeat(1024 * 1024) + ' last')
     const digest = createHash('sha256').update(base).digest()
     const hex = digest.toString('hex')
     const shard = join(f.dir, 'blobs', hex.slice(0, 2))
@@ -206,10 +207,46 @@ for (const compressed of [false, true]) test(`private request delta reconstructs
     const middle = compressed ? gzipSync('NEW') : Buffer.from('NEW')
     await writeFile(f.raw + '.delta', Buffer.concat([header, middle]), { mode: 0o600 })
     assert.deepEqual(await f.read(), f.body)
+    const cost = base.length + (compressed ? gzipSync(base).length : 0)
+    const budget = { remaining: 2 * cost - 1 }
+    assert.deepEqual(await readAgenticReplayBlob(f.dir, f.ref, f.body.length, budget), f.body)
+    assert.equal(budget.remaining, cost - 1)
+    await assert.rejects(readAgenticReplayBlob(f.dir, f.ref, f.body.length, budget), code('timeline_blob_limit'))
+    assert.deepEqual(await readAgenticReplayBlob(f.dir, f.ref, f.body.length, { remaining: cost }), f.body)
     await chmod(baseFile, 0o644)
     await assert.rejects(f.read(), code('unsafe_path'))
     await chmod(baseFile, 0o600)
     await writeFile(baseFile, compressed ? gzipSync('first other request last') : 'first other request last')
     await assert.rejects(f.read(), code('blob_mismatch'))
+  } finally { await f.dispose() }
+})
+
+test('timeline pages share the source budget across distinct deltas and resume at the first unread event', async () => {
+  const f = await fixture()
+  try {
+    await writeFile(f.raw, f.body, { mode: 0o600 })
+    const lines = []
+    for (const seq of [0, 1]) {
+      const middle = Buffer.from(String(seq))
+      const hex = createHash('sha256').update(f.body).update(middle).digest('hex')
+      const shard = join(f.dir, 'blobs', hex.slice(0, 2))
+      await mkdir(shard, { recursive: true, mode: 0o700 })
+      const header = Buffer.alloc(41)
+      header.write(f.ref.$blob.slice(7), 'hex')
+      header.writeUInt32BE(f.body.length, 32)
+      await writeFile(join(shard, hex + '.delta'), Buffer.concat([header, middle]), { mode: 0o600 })
+      lines.push(JSON.stringify({ seq, ts: new Date(0).toISOString(), mono_us: seq, turn: 0,
+        type: 'model.request', actor: 'model', payload: { $blob: 'sha256:' + hex, bytes: f.body.length + 1 } }))
+    }
+    await writeFile(join(f.dir, 'events.jsonl'), lines.join('\n') + '\n', { mode: 0o600 })
+    const budget = { remaining: f.body.length }
+    const page = await readAgenticReplayPage(f.dir, 0, -1, 2, 1024 * 1024, undefined, budget)
+    assert.deepEqual(page.events.map(e => e.seq), [0])
+    assert.equal(page.done, false)
+    await assert.rejects(readAgenticReplayPage(f.dir, page.offset, page.previousSeq, 2, 1024 * 1024, undefined, budget),
+      code('timeline_blob_limit'))
+    const next = await readAgenticReplayPage(f.dir, page.offset, page.previousSeq, 2, 1024 * 1024)
+    assert.deepEqual(next.events.map(e => e.seq), [1])
+    assert.equal(next.done, true)
   } finally { await f.dispose() }
 })
