@@ -3,7 +3,7 @@ import { writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import { randomUUID } from 'node:crypto'
 import { fileURLToPath } from 'node:url'
-import { executable } from './sandbox.js'
+import { bubblewrapExecutable, executable } from './sandbox.js'
 import { fail } from './contracts.js'
 
 export interface PackageCommandResult { code: number; stdout: string; stderr: string }
@@ -19,7 +19,7 @@ export const runPackageCommand: PackageCommand = async (manager, args, directory
     fail('PACKAGES_EXECUTABLE_SCOPE', 'Package managers must be installed in a trusted runtime directory.')
   const env: NodeJS.ProcessEnv = { PATH: '/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin', HOME: directory, TMPDIR: directory,
     LANG: 'C.UTF-8', OPENSSL_CONF: '/dev/null', NPM_CONFIG_USERCONFIG: join(directory, '.npmrc'), NPM_CONFIG_GLOBALCONFIG: join(directory, '.global-npmrc') }
-  let command: string, argv: string[]
+  let command: string | undefined, argv: string[], trustedExecutable: 'bwrap' | undefined
   const runtime = dirname(dirname(binary))
   if (process.platform === 'darwin') {
     const literal = (path: string) => {
@@ -46,7 +46,7 @@ export const runPackageCommand: PackageCommand = async (manager, args, directory
   } else if (process.platform === 'linux') {
     await beforeEffect()
     signal.throwIfAborted()
-    command = await executable('bwrap')
+    trustedExecutable = 'bwrap'
     argv = ['--unshare-all', '--share-net', '--die-with-parent', '--new-session', '--clearenv',
       ...Object.entries(env).flatMap(([key, value]) => ['--setenv', key, value!]),
       ...['/usr', '/bin', '/lib', '/lib64', '/etc/ld.so.cache', '/etc/resolv.conf', '/etc/hosts', '/etc/nsswitch.conf', '/etc/ssl', runtime]
@@ -55,9 +55,10 @@ export const runPackageCommand: PackageCommand = async (manager, args, directory
   } else return fail('UNSUPPORTED_OS', 'Protected package operations require macOS or Linux.')
   await beforeEffect()
   signal.throwIfAborted()
+  if (trustedExecutable) command = bubblewrapExecutable()
   return new Promise((resolve, reject) => {
     execFile(process.execPath, [fileURLToPath(new URL('../../../lisp/supervisor.mjs', import.meta.url)),
-      JSON.stringify({ command, args: argv, cwd: directory, env, group: true })],
+      JSON.stringify({ command, args: argv, cwd: directory, env, group: true, trustedExecutable })],
       { cwd: directory, env, signal, timeout: 90000, maxBuffer: 262144 }, (error, stdout, stderr) => {
       if (signal.aborted) return reject(signal.reason)
       if (error && typeof error.code !== 'number') return reject(new Error('Protected package command failed or timed out.'))

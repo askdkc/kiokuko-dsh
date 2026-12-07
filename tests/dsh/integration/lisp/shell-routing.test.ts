@@ -1,3 +1,4 @@
+import { sessionServiceModules } from '../../helpers/session-modules.mjs'
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { mkdtemp, realpath, rm } from 'node:fs/promises'
@@ -106,7 +107,7 @@ test('native model loop rejects direct Bash and continues through the selected L
   const ctx = new cordis.Context(), fibers: any[] = [], commands = new Map<string, any>()
   let surface: Awaited<ReturnType<typeof mountLispSurface>> | undefined, handle: any, shellEffects = 0
   try {
-    for (const plugin of [llm.default, sessions.default, projections.default, prompt.default]) fibers.push(await ctx.plugin(plugin, {}))
+    for (const plugin of [llm.default, ...(await sessionServiceModules(sessions)).map(module => module.default), projections.default, prompt.default]) fibers.push(await ctx.plugin(plugin, {}))
     await mountNativeTools(ctx, tools, packages!, fibers)
     fibers.push(await ctx.plugin(agents.default, {}), await ctx.plugin(loop.default, { agents: [] }))
     fibers.push(await ctx.plugin({ name: 'routing-turn-host', apply(c: any) {

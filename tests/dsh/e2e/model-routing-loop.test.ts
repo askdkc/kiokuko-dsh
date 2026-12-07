@@ -1,3 +1,4 @@
+import { sessionServiceModules } from '../helpers/session-modules.mjs'
 import { answerFixtureScope } from '../helpers/intake-fixture.js'
 import { answerTaskStartup } from '../helpers/task-startup-fixture.js'
 import { mountNativeTools } from '../helpers/native-tools.js'
@@ -40,7 +41,7 @@ async function harness() {
   ])
   const ctx = new cordis.Context(), fibers: any[] = [], scopes: any[] = []
   const root = await mkdtemp(join(tmpdir(), 'kiokuko-model-native-'))
-  for (const [plugin, config] of [[llm.default], [session.default], [projection.default], [fsLocal.default, { cwd: root }], [workingDirectory.default, { defaultDirectory: root }], [prompt.default, { persona: '' }], [tools.default], [agents.default], [skills.default], [loop.default, { agents: [] }], [subagents.default], [spawn, { providerName: 'spawn' }]]) {
+  for (const [plugin, config] of [[llm.default], ...(await sessionServiceModules(session)).map(module => [module.default]), [projection.default], [fsLocal.default, { cwd: root }], [workingDirectory.default, { defaultDirectory: root }], [prompt.default, { persona: '' }], [tools.default], [agents.default], [skills.default], [loop.default, { agents: [] }], [subagents.default], [spawn, { providerName: 'spawn' }]]) {
     if (plugin === tools.default) { await mountNativeTools(ctx, tools, packageRoot!, fibers); continue }
       const fiber = ctx.plugin(plugin, config); fibers.push(fiber); await fiber
   }

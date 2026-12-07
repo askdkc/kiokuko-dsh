@@ -1,3 +1,4 @@
+import { sessionServiceModules } from '../helpers/session-modules.mjs'
 import { mountNativeExecutor } from '../helpers/native-tools.js'
 /** Real native file reads; scripted generation does not establish model intent quality. */
 import assert from 'node:assert/strict'
@@ -32,7 +33,7 @@ for (const mode of ['full', 'core'] as const) for (const outcome of ['read', 'na
     const task = outcome === 'unclear-target' ? 'Do it.' : 'PLAN.md を読んで要点を説明して。ファイルは変更しないで。'
     try {
       await writeFile(join(root, 'PLAN.md'), '# Plan\n' + marker + '\n')
-      for (const plugin of [llm, sessions, projection, prompt, tools, agents, skills, fs, directory, policy, files]) {
+      for (const plugin of [llm, ...await sessionServiceModules(sessions), projection, prompt, tools, agents, skills, fs, directory, policy, files]) {
         fibers.push(await ctx.plugin(plugin.default ?? plugin, plugin === fs ? { cwd: root }
           : plugin === directory ? { defaultDirectory: root } : plugin === prompt ? { persona: '' } : undefined))
       }

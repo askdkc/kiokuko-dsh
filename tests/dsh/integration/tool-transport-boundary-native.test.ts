@@ -1,3 +1,4 @@
+import { sessionServiceModules } from '../helpers/session-modules.mjs'
 import { executeNativeTool, mountToolExecutor } from '../helpers/native-tools.js'
 /** Raw registration coverage through the pinned native scheduler and actual PTC interpreter. */
 import assert from 'node:assert/strict'
@@ -27,7 +28,13 @@ for (const mode of ['native', 'ptc'] as const) test(`raw register validates tran
       ['dsh-subprocess-local', undefined], ['dsh-sandbox-local', undefined],
       ['dsh-sandbox-policy', { mode: 'read-only', workspaceRoot: root }],
       ['dsh-ptc-runtime-node', { timeoutMs: 10_000 }], ['dsh-tools', { mode }],
-    ] as const) { if (name === 'dsh-tools') { await mountToolExecutor(ctx, await load(name), packages!, mode, fibers); continue } const fiber = ctx.plugin((await load(name)).default, config); fibers.push(fiber); await fiber }
+    ] as const) { if (name === 'dsh-tools') { await mountToolExecutor(ctx, await load(name), packages!, mode, fibers); continue } const module = await load(name)
+      for (const plugin of name === 'dsh-session' ? await sessionServiceModules(module, packages) : [module]) {
+        const fiber = ctx.plugin(plugin.default, config)
+        fibers.push(fiber)
+        await fiber
+      }
+    }
     const definitions = createDshToolDefinitions({
       bind() { binds++; return { runId: 'run', workspace: 'workspace', orchestrationId: 'orch', revision: 1, routeEpoch: 0, workUnitId: 'work', leaseToken: 'lease' } },
       async execute() { effects++; return { kind: 'retry', reason: 'business validation' } },

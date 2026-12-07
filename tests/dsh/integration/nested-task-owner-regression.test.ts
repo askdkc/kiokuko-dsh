@@ -1,3 +1,4 @@
+import { sessionServiceModules } from '../helpers/session-modules.mjs'
 import { answerTaskStartup } from '../helpers/task-startup-fixture.js'
 import { mountNativeTools } from '../helpers/native-tools.js'
 /** Scripted generation through the real native runtime; all workspaces are isolated. */
@@ -41,7 +42,7 @@ for (const mode of ['full-nested', 'core-nested', 'full-non-git-binding'] as con
   let adapter: any, composition: any, core: any, local: any, release: (() => void) | undefined
   const errors: string[] = []
   try {
-    for (const [plugin, config] of [[llm.default], [session.default], [projection.default], [prompt.default, { persona: '' }],
+    for (const [plugin, config] of [[llm.default], ...(await sessionServiceModules(session)).map(module => [module.default]), [projection.default], [prompt.default, { persona: '' }],
       [fsLocal.default, { cwd }], [workingDirectory.default, { defaultDirectory: cwd }], [tools.default],
       [agents.default], [skills.default], [loop.default, { agents: [] }], [fsTools]]) {
       if (plugin === tools.default) { await mountNativeTools(ctx, tools, packages, fibers); continue }

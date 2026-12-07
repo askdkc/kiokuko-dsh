@@ -1,3 +1,4 @@
+import { createFixtureSession } from '../../helpers/session-modules.mjs'
 import { toolSchemas } from '../../../../src/dsh/tool-registry.js'
 import { isLispConversation as sourceIsLispConversation } from '../../../../src/dsh/lisp-tool-identity.js'
 import { execFileSync } from 'node:child_process'
@@ -28,7 +29,7 @@ for(const mode of ['unknown','research','optional-workflow','controlled','explic
  const base=await realpath(await mkdtemp(join(tmpdir(),'lisp-conversation-'))),db=openConnection(join(base,'state.sqlite3'));migrateDatabase(db);execFileSync('git',['init','-q',base])
  const [cordis,prompt,tools,scope,sessions]=await Promise.all(['cordis','dsh-system-prompt','dsh-tools','dsh-scope','dsh-session'].map(load))
  const ctx=new cordis.Context(),fibers:any[]=[],commands=new Map<string,any>()
- const session=sessions.Session.create('conversation',[],{version:4,id:'conversation',createdAt:Date.now(),isSeeded:false,cwd:base})
+ const session=await createFixtureSession(sessions, 'conversation',[],{version:4,id:'conversation',createdAt:Date.now(),isSeeded:false,cwd:base})
  session.append('turn/start',{turn:1})
  if(metadata){
   const prepared=await prepareAgentTask(db,{requestId:'optional-coding',dshSessionId:session.id,cwd:base,task:'Implement an unrelated parser',profileHints:{taskType:'build',target:'.',expected:'Parser works',constraints:null},capabilities:[],skillDiscoveryMode:'off',completionMode:'shadow'})

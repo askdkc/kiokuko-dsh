@@ -4,7 +4,8 @@ import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { Context } from '@deepseek-ai/cordis'
 import Llm, { LlmAdapter, createUserMessage } from '@deepseek-ai/dsh-llm'
-import Sessions, { SessionId } from '@deepseek-ai/dsh-session'
+import { sessionPlugins } from '../helpers/session-runtime.js'
+import { SessionId } from '@deepseek-ai/dsh-session'
 import Projections from '@deepseek-ai/dsh-session-projection'
 import Agents from '@deepseek-ai/dsh-agent'
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
@@ -18,7 +19,7 @@ async function fixture() {
   const [goals, driver, goalTools] = await Promise.all(['dsh-goal', 'dsh-goal-round-driver', 'dsh-tool-goal'].map(load))
   const harness = await import(new URL('../helpers/kiokuko-driver.mjs', import.meta.url).href)
   const ctx = new Context(), requests: any[] = [], errors: unknown[] = []
-  for (const plugin of [Llm, Sessions, Projections, Agents, SystemPrompt, Tools, NativeExecutor, harness.default, goals.default, driver, goalTools]) {
+  for (const plugin of [Llm, ...sessionPlugins, Projections, Agents, SystemPrompt, Tools, NativeExecutor, harness.default, goals.default, driver, goalTools]) {
     await ctx.plugin(plugin)
   }
   ctx.on('agent/error', event => errors.push(event.error))

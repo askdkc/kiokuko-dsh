@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { Session, SessionId, appendPluginRecord, pluginRecordOf } from '@deepseek-ai/dsh-session'
+import { detachedSession, pluginRecordOf } from '../helpers/session-runtime.js'
+import { appendPluginRecord } from '../../../src/dsh/session-records.js'
+import { type Session, SessionId } from '@deepseek-ai/dsh-session'
 import { createUserMessage } from '@deepseek-ai/dsh-llm'
 import { SessionRecovery, SessionRecoveryError } from '../../../src/dsh/session-recovery.js'
 import { sessionRecoveryResponse } from '../../../src/dsh/session-recovery-surface.js'
@@ -10,8 +12,7 @@ function fixture() {
   let available = true, resolved: (selection: any) => Promise<unknown> = async value => value, createFailure = false
   let flush: () => Promise<void> = async () => {}, readCloses = 0, activations = 0
   const make = (id: string, cwd = '/tmp', preset = 'standard') => {
-    const base = Session.create(SessionId(id))
-    const session = Session.create(SessionId(id), [], { ...base.header, cwd, agentPreset: preset })
+    const session = detachedSession(SessionId(id), cwd, preset)
     let selection: any = { provider: 'fixture', model: 'fixture', reasoningEffort: 'high' }
     const agent = { id, session, status: 'idle', inbox: { nextStep: [] as any[], nextTurn: [] as any[] },
       model: { current: () => selection, select: (value: any) => { selection = { ...value }; (session as any).append('model/selection', value) } },

@@ -1,3 +1,4 @@
+import { createFixtureSession } from '../helpers/session-modules.mjs'
 import {
   mountNativeTools,
   mountToolExecutor,
@@ -139,7 +140,8 @@ for (const mode of ['native', 'ptc'] as const)
             }
           }
           await mountToolExecutor(ctx, tools, packages, mode, fibers)
-          const session = sessions.Session.create(
+          const session = await createFixtureSession(
+            sessions,
             sessions.SessionId('intent-retry'),
             [],
             {
@@ -436,7 +438,8 @@ test(
       ctx.get('ptcRuntime', false).run = () =>
         assert.fail('the preparation-only carrier must not evaluate a program')
       await mountToolExecutor(ctx, tools, packages, 'ptc', fibers)
-      const session = sessions.Session.create(
+      const session = await createFixtureSession(
+        sessions,
         sessions.SessionId('review-guidance-ptc'),
         [],
         {

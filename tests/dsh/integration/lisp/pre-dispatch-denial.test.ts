@@ -1,3 +1,4 @@
+import { createFixtureSession } from '../../helpers/session-modules.mjs'
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { execFileSync } from 'node:child_process'
@@ -30,7 +31,7 @@ test('pre-dispatch intake denial preserves Lisp state while dispatched failure r
   const base = await realpath(await mkdtemp(join(tmpdir(), 'lisp-admission-'))), root = join(base, 'project')
   await mkdir(root); execFileSync('git', ['init', '-q', root])
   const db = openConnection(join(base, 'state.sqlite3'))
-  const session = sessions.Session.create('admission', [], {version:4,id:'admission',createdAt:Date.now(),isSeeded:false,cwd:root})
+  const session = await createFixtureSession(sessions, 'admission', [], {version:4,id:'admission',createdAt:Date.now(),isSeeded:false,cwd:root})
   session.append('turn/start', {turn:1})
   const agent: any = {id:'admission-agent',session}, owner = {sessionId:session.id,agentId:agent.id,root}
   const task = workingLispTask(db, owner)

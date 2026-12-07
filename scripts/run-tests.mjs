@@ -1,13 +1,11 @@
 import { spawn, execFileSync } from 'node:child_process';
 import { pathToFileURL } from 'node:url';
-import { mkdtemp, realpath, readdir, readFile, rm, stat } from 'node:fs/promises';
+import { mkdtemp, realpath, readdir, rm, stat } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { selectedDshRuntime } from './dsh-fixture-identity.mjs';
 
 const TEST_FILE_SUFFIX = '.test.ts';
-const contract=JSON.parse(await readFile(new URL('./verification.json',import.meta.url),'utf8'));
-const aliases=new Set(contract.testAliases.map(item=>path.resolve(import.meta.dirname,'..',item.file)));
 
 async function collectDirectoryTests(directory) {
   const entries = await readdir(directory, { withFileTypes: true });
@@ -20,7 +18,7 @@ async function collectDirectoryTests(directory) {
       return entry.isFile() && entry.name.endsWith(TEST_FILE_SUFFIX) ? [entryPath] : [];
     }),
   );
-  return nestedTests.flat().filter(file=>!aliases.has(path.resolve(file)));
+  return nestedTests.flat();
 }
 
 async function collectTargetTests(target) {

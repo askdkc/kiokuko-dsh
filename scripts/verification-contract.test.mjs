@@ -86,7 +86,7 @@ test('the real entry reports missing required native capability as prerequisite-
  assert.equal(child.status,1);assert.equal(report.checks[0].status,'prerequisite-missing');assert.equal(report.completionReady,false);
 });
 function nativeFixture(checks) {
- const root=fixture(checks,{native:true,nativeScopeExclusions:[],testAliases:[]});
+ const root=fixture(checks,{native:true,nativeScopeExclusions:[]});
  const declarationPath=path.join(root,'scripts/verification.json');
  const declaration=JSON.parse(readFileSync(declarationPath));
  const packageRoot=path.join(root,'tests/fixtures/dsh-runtime/node_modules');
@@ -274,7 +274,7 @@ test('CI main source partition has exact coverage union and a single Linux owner
   const owned = actual.checks.find(check => check.id === 'owned-native').argv.slice(2);
   const modules = actual.checks.find(check => check.id === 'modules').sourceFiles;
   const skills = actual.checks.find(check => check.id === 'skill-delivery').sourceFiles;
-  const owners = [...lisp, ...owned, ...modules, ...skills];
+  const owners = [...lisp, ...actual.checks.find(check => check.id === 'native-search').argv.slice(2), ...owned, ...modules, ...skills];
   const manifest = JSON.parse(readFileSync(new URL('../package.json', import.meta.url)));
   assert.equal(manifest.scripts['test:modules'], `node scripts/run-tests.mjs ${modules.join(' ')} && node scripts/verify-module-packages.mjs`);
   const skillRunner = readFileSync(new URL('./run-skill-delivery.mjs', import.meta.url), 'utf8');
@@ -342,8 +342,9 @@ test('CI workflow schedules the explicit selected plan and retains blocking full
   assert.equal(jobs.select.steps.find(s=>s.id==='plan').env?.KIOKUKO_EXPECTED_DSH_SHA,'${{ steps.dsh.outputs.sha }}');
   assert.ok(workflow.on.schedule?.length,'upstream-only changes must receive regular compatibility coverage');
   assert.deepEqual(workflow.on.push, {branches: ['**'], 'tags-ignore': ['v*.*.*']});
-  assert.deepEqual(workflow.on.release, {types: ['published']});
+  assert.equal(Object.hasOwn(workflow.on, 'release'), false);
   const depot=createRequire(import.meta.url)('yaml').parse(readFileSync(new URL('../.depot/workflows/ci.yml',import.meta.url),'utf8'));
+  assert.deepEqual(depot.on.push, workflow.on.push);
   assert.equal(depot.jobs.select.steps.find(s=>s.id==='plan').env?.KIOKUKO_EXPECTED_DSH_SHA,'${{ steps.dsh.outputs.sha }}');
   assert.ok(jobs.select.steps.some(s=>s.with?.['fetch-depth']===0));
   assert.equal(jobs['micro-judge-native'].strategy.matrix.include,'${{ fromJSON(needs.select.outputs.native) }}');
@@ -380,8 +381,12 @@ test('CI workflow schedules the explicit selected plan and retains blocking full
   assert.deepEqual(depot.jobs['dsh-build'],jobs['dsh-build']);
   assert.deepEqual(depot.jobs.verify.needs,jobs.verify.needs);
   assert.equal(jobs.checks.steps.find(s=>s.run?.includes('scripts/verify.mjs --ci-plan')).env.KIOKUKO_EXPECTED_DSH_SHA,'${{ needs.select.outputs.dsh_sha }}');
+  const cliCheckout=jobs.checks.steps.find(s=>s.with?.repository==='askdkc/dsh-cli');
+  assert.match(cliCheckout.with.ref,/^[0-9a-f]{40}$/);
+  assert.equal(cliCheckout.with.submodules,'recursive');
+  assert.deepEqual(cliCheckout,depot.jobs.checks.steps.find(s=>s.with?.repository==='askdkc/dsh-cli'));
   const cli=actual.checks.find(c=>c.id==='dsh-cli-profile');assert.equal(cli.argv[1],'scripts/verify-cli-profile.mjs');assert.equal(cli.argv.at(-1),'source');
-  assert.deepEqual(cli.completionEvidence,{profile:'dsh-cli',interactive:true,cliVersion:'0.14.11',sourceEntry:true});
+  assert.deepEqual(cli.completionEvidence,{profile:'dsh-cli',interactive:true,cliVersion:'0.14.24',sourceEntry:true});
   assert.ok(actual.checks.find(c=>c.id==='verification-contract').profiles.includes('semantic'));
   const aggregate=jobs.verify;assert.deepEqual(aggregate.needs,requiredJobs);assert.equal(aggregate.if,'always()');
   const gate=aggregate.steps.find(s=>s.run?.includes('scripts/verify-ci-results.mjs'));assert.equal(gate.env.NEEDS_JSON,'${{ toJSON(needs) }}');assert.ok(gate.run.includes('--ci-plan'));

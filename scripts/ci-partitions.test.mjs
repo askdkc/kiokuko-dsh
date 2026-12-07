@@ -290,8 +290,11 @@ test('selected coverage fails safe and retains the complete inventory in full mo
       assert.deepEqual(checks.filter(c=>c.id===check.id),[check],`${key}/${check.id} has one owner`);
   }
   for(const plan of partitionPlans(contract,'ci-main','linux'))assert.deepEqual(lanePlan(contract,full,'main-'+plan.partition).checks,plan.checks);
-  for(const [profile,id,platform]of [['runtime','runtime-darwin-arm64','darwin'],['browser','browser','linux']])
-    for(const check of verificationPlan(contract,profile,platform).checks)assert.deepEqual(lanePlan(contract,full,id).checks.find(c=>c.id===check.id),check);
+  const macChecks = full.lanes.filter(lane => lane.platform === 'darwin')
+    .flatMap(lane => lanePlan(contract, full, lane.id).checks);
+  for (const check of verificationPlan(contract, 'runtime', 'darwin').checks.filter(check => check.id !== 'build'))
+    assert.deepEqual(macChecks.filter(entry => entry.id === check.id), [check]);
+  assert.deepEqual(lanePlan(contract, full, 'browser').checks, verificationPlan(contract, 'browser', 'linux').checks);
   const representative=createCiPlan(contract,request('src/dsh/task-state.ts'),selectionIdentity),core=lanePlan(contract,representative,'core-linux-x64').checks;
   assert.equal(core.filter(c=>c.id==='build').length,1);for(const id of ['ci-native-unit','ci-native-integration-1','ci-native-integration-2'])assert.ok(core.some(c=>c.id===id),id);
   const nativeChecks=representative.lanes.filter(l=>l.id.startsWith('lisp-')).flatMap(l=>lanePlan(contract,representative,l.id).checks);
@@ -310,6 +313,49 @@ test('Depot CI selects one Linux native producer instead of relabeling unsupport
   assert.deepEqual(docs.lanes,[],'prose-only pushes require no runtime builds on Depot');
   assert.throws(()=>createCiPlan(contract,{full:true},{...selectionIdentity,ciPlatform:'darwin-arm64'}),/Only the Linux x64 Depot CI platform is supported/);
 });
+test('a version-only release push skips the matrix', t => {
+  const repo = mkdtempSync(path.join(tmpdir(), 'ci-release-push-'));
+  t.after(() => rmSync(repo, { recursive: true, force: true }));
+  const git = (...args) => execFileSync('git', args, { cwd: repo, encoding: 'utf8' }).trim();
+  const commit = () => {
+    git('add', '.');
+    git('-c', 'user.name=CI', '-c', 'user.email=ci@example.org', 'commit', '-qm', 'fixture');
+  };
+  const write = (file, value) => writeFileSync(path.join(repo, file), JSON.stringify(value, null, 2) + '\n');
+  const manifests = version => {
+    write('package.json', { name: 'fixture', version });
+    write('package-lock.json', { name: 'fixture', version, packages: { '': { name: 'fixture', version } } });
+  };
+  git('init', '-q');
+  manifests('0.2.81');
+  commit();
+  const before = git('rev-parse', 'HEAD');
+  manifests('0.2.82');
+  commit();
+  const push = { before, ref: 'refs/heads/main', repository: { default_branch: 'main' },
+    head_commit: { message: 'chore(release): v0.2.82' } };
+  const plan = (event, full = false, identity = selectionIdentity) =>
+    createCiPlan(contract, { ...readChangedFiles(repo, event), full }, identity);
+  assert.equal(plan(push).jobCount, 2);
+  assert.equal(plan(push, true).mode, 'full');
+  assert.equal(plan(push, false, { ...selectionIdentity, ciPlatform: 'linux-x64' }).jobCount, 2);
+  for (const event of [{ ...push, head_commit: { message: 'update package' } },
+    { ...push, head_commit: { message: 'chore(release): v0.2.83' } }, { ...push, ref: 'refs/heads/topic' },
+    { pull_request: { base: { sha: before } } }]) assert.equal(plan(event).mode, 'full');
+
+  write('package-lock.json', { name: 'fixture', version: '0.2.82', packages: { '': { name: 'fixture', version: '0.2.82' }, extra: {} } });
+  commit();
+  assert.equal(plan(push).mode, 'full', 'lockfile content changed');
+  manifests('0.2.82');
+  write('package.json', { name: 'fixture', version: '0.2.82', scripts: { test: 'node test.js' } });
+  commit();
+  assert.equal(plan(push).mode, 'full', 'package scripts changed');
+  manifests('0.2.82');
+  writeFileSync(path.join(repo, 'index.js'), 'export default 42;\n');
+  commit();
+  assert.equal(plan(push).mode, 'full', 'another commit in the push changed source');
+});
+
 test('PR merge-base and push-before diff parsing preserve rename/deletion and unavailable fail-safe',()=>{
   const before='a'.repeat(40),ancestor='b'.repeat(40);
   for(const pr of [true,false]){const calls=[];const parsed=readChangedFiles(root,pr?{pull_request:{base:{sha:before}}}:{before},args=>{calls.push(args);if(args[0]==='merge-base')return ancestor+'\n';if(args[0]==='cat-file')return '';return 'M\0src/dsh/task-state.ts\0R100\0docs/old.md\0docs/new.md\0D\0docs/deleted.md\0'});

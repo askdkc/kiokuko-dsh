@@ -18,7 +18,7 @@ const reply = z.object({ version: z.literal(MICRO_JUDGE_VERSION), inputId: hex, 
   solutions: z.number().int().min(0).max(100000), truth: z.number().int().min(0).max(100000),
   nodes: z.number().int().nonnegative(), work: z.number().int().nonnegative(), elapsedMicros: z.number().int().nonnegative(), peakRssBytes: z.null() }).strict()
 export type MicroJudgeResult = { state: 'available'; binaryHash: string; outputDigest: string; elapsedMs: number; result: z.infer<typeof reply> }
-  | { state: 'unavailable'; reason: 'unsupported_platform'|'artifact_unavailable'|'artifact_mismatch'|'invalid_input'|'cancelled'|'timeout'|'process_failed'|'output_limit'|'malformed_response'; inputDigest?: string; binaryHash?: string; elapsedMs: number }
+  | { state: 'unavailable'; reason: 'unsupported_platform'|'artifact_unavailable'|'artifact_mismatch'|'invalid_input'|'cancelled'|'timeout'|'process_failed'|'output_limit'|'malformed_response'|'cleanup_failed'; inputDigest?: string; binaryHash?: string; elapsedMs: number }
 /** Typed, bounded wire compiler. A Boolean unknown is the domain [0,1], never false. */
 export function encodeFiniteDomain(problem: FiniteDomainProblem): string {
   if (problem.domains.length>128 || problem.constraints.length>256) throw new Error('bound')
@@ -60,24 +60,23 @@ export async function runMicroJudge(problem: FiniteDomainProblem, inputId: strin
   let launchDirectory: string|undefined
   let command = inheritedDescriptorPath(3)
   try {
-    const rootStat=await lstat(root);if(!rootStat.isDirectory() || rootStat.isSymbolicLink())return unavailable('artifact_mismatch')
-    const manifestFile=join(root,'manifest.json'),ms=await lstat(manifestFile)
-    if(!ms.isFile()||ms.isSymbolicLink()||ms.size>16384)return unavailable('artifact_mismatch')
-    const manifest=manifestSchema.parse(JSON.parse(await readFile(manifestFile,'utf8')))
-    const entries=manifest.artifacts.filter(a=>a.platform===process.platform&&a.arch===process.arch)
-    if(entries.length!==1)return unavailable('unsupported_platform')
-    const entry=entries[0]!,expected=`${process.platform}-${process.arch}/kiokuko-micro-judge${process.platform==='win32'?'.exe':''}`
-    if(entry.file!==expected || entry.bytes>8000000)return unavailable('artifact_mismatch')
-    const executable=join(root,entry.file)
-    const parent=await lstat(dirname(executable));if(!parent.isDirectory()||parent.isSymbolicLink())return unavailable('artifact_mismatch')
-    const handle=await open(executable,constants.O_RDONLY|constants.O_NOFOLLOW)
-    let retained=false
     try {
-      const stat=await handle.stat();if(!stat.isFile()||stat.size!==entry.bytes || (stat.mode&0o111)===0)return unavailable('artifact_mismatch')
+      const rootStat=await lstat(root);if(!rootStat.isDirectory() || rootStat.isSymbolicLink())return unavailable('artifact_mismatch')
+      const manifestFile=join(root,'manifest.json'),ms=await lstat(manifestFile)
+      if(!ms.isFile()||ms.isSymbolicLink()||ms.size>16384)return unavailable('artifact_mismatch')
+      const manifest=manifestSchema.parse(JSON.parse(await readFile(manifestFile,'utf8')))
+      const entries=manifest.artifacts.filter(a=>a.platform===process.platform&&a.arch===process.arch)
+      if(entries.length!==1)return unavailable('unsupported_platform')
+      const entry=entries[0]!,expected=`${process.platform}-${process.arch}/kiokuko-micro-judge${process.platform==='win32'?'.exe':''}`
+      if(entry.file!==expected || entry.bytes>8000000)return unavailable('artifact_mismatch')
+      const executable=join(root,entry.file)
+      const parent=await lstat(dirname(executable));if(!parent.isDirectory()||parent.isSymbolicLink())return unavailable('artifact_mismatch')
+      executableHandle=await open(executable,constants.O_RDONLY|constants.O_NOFOLLOW)
+      const stat=await executableHandle.stat();if(!stat.isFile()||stat.size!==entry.bytes || (stat.mode&0o111)===0)return unavailable('artifact_mismatch')
       const digest=createHash('sha256'),buffer=Buffer.allocUnsafe(64*1024);let offset=0
       const snapshot = process.platform === 'darwin' ? Buffer.alloc(entry.bytes) : undefined
       for (;;) {
-        const { bytesRead } = await handle.read(buffer, 0, buffer.length, offset)
+        const { bytesRead } = await executableHandle.read(buffer, 0, buffer.length, offset)
         if (!bytesRead) break
         if (bytesRead > entry.bytes - offset) return unavailable('artifact_mismatch')
         const chunk = buffer.subarray(0, bytesRead)
@@ -95,10 +94,9 @@ export async function runMicroJudge(problem: FiniteDomainProblem, inputId: strin
         command = join(launchDirectory, 'kiokuko-micro-judge')
         await writeFile(command, snapshot, { flag: 'wx', mode: 0o500 })
       }
-      executableHandle=handle;retained=true
-    }finally{if(!retained)await handle.close()}
-  }catch{if(launchDirectory)await rm(launchDirectory,{recursive:true,force:true});return unavailable('artifact_unavailable')}
-  try {
+    } catch {
+      return unavailable('artifact_unavailable')
+    }
     const deadline=options.timeoutMs ?? 1500
     if(!Number.isSafeInteger(deadline)||deadline<1||deadline>5000)return unavailable('invalid_input')
     const execution=await new Promise<{output?:string;reason?:Extract<MicroJudgeResult,{state:'unavailable'}>['reason']}>(resolve=>{
@@ -125,5 +123,18 @@ export async function runMicroJudge(problem: FiniteDomainProblem, inputId: strin
         || result.status==='undetermined'&&(!result.truth||result.truth>=result.solutions))return unavailable('malformed_response')
       return {state:'available',binaryHash:binaryHash!,outputDigest:hash(execution.output!),elapsedMs:Math.ceil(performance.now()-started),result}
     }catch{return unavailable('malformed_response')}
-  } finally {await executableHandle.close();if(launchDirectory)await rm(launchDirectory,{recursive:true,force:true})}
+  } finally {
+    let cleanupFailed = false
+    try {
+      await executableHandle?.close()
+    } catch {
+      cleanupFailed = true
+    }
+    try {
+      if (launchDirectory) await rm(launchDirectory, { recursive: true, force: true })
+    } catch {
+      cleanupFailed = true
+    }
+    if (cleanupFailed) return unavailable('cleanup_failed')
+  }
 }

@@ -1,3 +1,4 @@
+import { sessionServiceModules } from '../helpers/session-modules.mjs'
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { realpathSync } from 'node:fs'
@@ -27,7 +28,7 @@ for (const decision of ['OFF', 'ON'] as const) test(`decision ${decision}: goal-
   let composition: Awaited<ReturnType<typeof mountDshComposition>> | undefined
   let handle: any, executions = 0
   try {
-    for (const plugin of [llm, session, projection, prompt, tools, agents, skills]) {
+    for (const plugin of [llm, ...await sessionServiceModules(session), projection, prompt, tools, agents, skills]) {
       const fiber = ctx.plugin(plugin.default, plugin === prompt ? { persona: '' } : undefined)
       fibers.push(fiber); await fiber
     }

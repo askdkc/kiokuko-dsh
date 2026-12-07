@@ -2,13 +2,14 @@ name: CI
 on:
   push:
     branches: ['**']
-    tags-ignore: ['v*.*.*'] # Published releases run CI below.
+    tags-ignore: ['v*.*.*']
   pull_request: null
   workflow_dispatch: null
   schedule:
     - cron: '17 3 * * *'
-  release:
-    types: [published]
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}-${{ (github.event_name != 'push' && github.event_name != 'pull_request') && github.run_id || 'latest' }}
+  cancel-in-progress: ${{ github.event_name == 'push' || github.event_name == 'pull_request' }}
 permissions:
   contents: read
 env:
@@ -207,6 +208,21 @@ jobs:
       - name: Stage current official runtime and retain exact source identity
         if: matrix.fixture
         run: node scripts/stage-dsh-upstream.mjs .artifacts/official-dsh tests/fixtures/dsh-runtime "${{ needs.select.outputs.dsh_sha }}" .
+      - name: Check out the CLI consumer with its pinned submodules
+        if: matrix.cli
+        uses: actions/checkout@v6
+        with:
+          repository: askdkc/dsh-cli
+          ref: 23cb1dd3d42176a0dfa4ca57dfac60e8538bc8a4
+          path: .artifacts/dsh-cli
+          submodules: recursive
+          persist-credentials: false
+      - name: Compile the pinned CLI consumer
+        if: matrix.cli
+        working-directory: .artifacts/dsh-cli
+        run: |
+          pnpm install --frozen-lockfile --ignore-scripts
+          pnpm compile
       - name: Install current pnpm for Kiokuko tests
         if: matrix.pnpm
         shell: bash

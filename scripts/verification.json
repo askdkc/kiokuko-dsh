@@ -772,7 +772,7 @@
         "node",
         "scripts/verify-cli-profile.mjs",
         "{root}/tests/fixtures/dsh-runtime/node_modules/@deepseek-ai/dsh/lib/bin.js",
-        "{root}/tests/fixtures/dsh-runtime/node_modules/@askdkc/dsh-cli/package.json",
+        "{root}/.artifacts/dsh-cli/package.json",
         "{root}/package.json",
         "{root}/tests/fixtures/dsh-runtime/package.json",
         "{root}/tests/fixtures/dsh-runtime/package.json",
@@ -796,7 +796,7 @@
       "completionEvidence": {
         "profile": "dsh-cli",
         "interactive": true,
-        "cliVersion": "0.14.11",
+        "cliVersion": "0.14.24",
         "sourceEntry": true
       }
     },
@@ -984,7 +984,6 @@
       "reason": "The old --offline invocation read no model manifest; DSH ships no preset manifest. Explicit --model-dir checksum/inference remains available."
     }
   ],
-  "testAliases": [],
   "capabilities": {
     "protected-python3": {
       "environment": "KIOKUKO_PYTHON_BIN",

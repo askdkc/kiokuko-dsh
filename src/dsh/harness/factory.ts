@@ -9,8 +9,9 @@ import { agentEvents, assembleContextFor, type Agent, type AgentFactory, type Ag
 import { createScope, scopeOf } from '@deepseek-ai/dsh-scope'
 import { AssistantStreamAccumulator, BlockAssembler, LlmError, markAgentLoopRequest, createAssistantMessage, createSystemMessage, createUserMessage,
   createToolResultMessage, type UserMessage, type ContextFormed, type ContextSnapshotSection, type LlmCallConfig, type LlmFailure, type ToolCallBlock } from '@deepseek-ai/dsh-llm'
-import { appendPluginRecord, interruptedTurnClosers, ToolCallRecovery, type Session, type SessionEvent,
-  type TurnEndReason, type SessionSeq } from '@deepseek-ai/dsh-session'
+import { appendPluginRecord, separateSessionStore } from '../session-records.js'
+import { interruptedTurnClosers, ToolCallRecovery, type Session, type SessionEvent,
+  type TurnEndReason, type SessionSeedEventState, type SessionSeq } from '@deepseek-ai/dsh-session'
 import { renderPrompt, renderContextSections, joinContextSections } from '@deepseek-ai/dsh-system-prompt'
 import { KiokukoInbox } from './inbox.js'
 import { normalizeModelStreamFailure } from './model-stream-failure.js'
@@ -32,6 +33,13 @@ export interface HarnessOptions extends AgentOptions {
 type ModelStepResult = 'continue' | 'completed' | 'max-tokens' | { partialAnswer: string }
 const MAX_OUTPUT_CONTINUATIONS = 3
 
+// When the default leaves less than a quarter of the window for input,
+// limit the output reservation so the native compactor has room to work.
+function boundedOutputDefault(cap: number | undefined, window: number | undefined): number | undefined {
+  if (cap === undefined || !window || window - cap >= window / 4) return undefined
+  return Math.max(1, Math.min(32_768, Math.floor(window / 4)))
+}
+
 /** Durable turn-failure facts under the current DSH contract: a caught
  * `LlmError` keeps its provider failure verbatim; anything else is flattened
  * into a bounded, redacted diagnostic instead of a sentinel that erases the
@@ -45,6 +53,36 @@ function turnFailureDiagnostic(error:unknown):LlmFailure {
 }
 type PersistenceHandle = { header: any; inheritedEventCount: any; read(from:number,to?:number,options?:unknown):Promise<{events:SessionEvent[];eventState:any}>;
   append(events:readonly SessionEvent[]):Promise<void>;close():Promise<void> }
+
+type PublicationOptions = Pick<CreateAgentOptions, 'agentOptions' | 'setup' | 'signal'>
+type DataOptions = PublicationOptions & { mode: 'create' | 'restore' }
+// The two prepare signatures belong to different DSH releases. Select the store
+// from the same module graph as the record writer before calling either one.
+type LegacySetup = Pick<CreateAgentOptions, 'meta' | 'seed' | 'inheritedEventCount'> & { eventState?: SessionSeedEventState }
+interface LegacyStore {
+  prepare(id: CreateAgentOptions['sessionId'], options: LegacySetup): Session
+}
+// Use the host's complete handoff contract when it declares one. Older SDKs
+// only type-check the implementation; their registry never calls this method.
+type WritableSessionData = AgentFactory extends { createFromData(...args: infer Args): unknown }
+  ? Args[1] : { flush(): Promise<void>; close(): Promise<void> }
+interface DataRuntime {
+  sessions: { prepare(data: WritableSessionData, options: Pick<DataOptions, 'mode'>): Session }
+  sessionData: {
+    create(id: CreateAgentOptions['sessionId'], meta: CreateAgentOptions['meta'], options: CreateAgentOptions): Promise<WritableSessionData>
+    open(id: ResumeAgentOptions['resumeSessionId'], options: { mode: 'write'; signal?: AbortSignal }): Promise<WritableSessionData>
+  }
+}
+
+function legacyStorage(session: Session, handle?: PersistenceHandle, storedCount = 0) {
+  if (!handle) return undefined
+  return {
+    async flushBeforeEntry() {
+      if (session.seq > storedCount) await handle.append(session.snapshotEvents(storedCount as Session['seq']))
+    },
+    close: () => handle.close(),
+  }
+}
 
 async function duringSetup<T>(operation:Promise<T>|T,signal:AbortSignal):Promise<T> {
   signal.throwIfAborted();let onAbort!:()=>void
@@ -91,6 +129,7 @@ export class KiokukoHarnessAgent implements Agent {
   private driver: Promise<void>|undefined; private maintenance: Promise<unknown>|undefined; private abort: AbortController|undefined
   private ready=false; private disposed=false; private wake=false; private turn=0; private step=0; private streamRevision=0
   private claimedInputs:readonly UserMessage[]=[]
+  private checkRestoredHeader: boolean
   private headerSeen=false
   private runtimeContextSeen=false
   private systemSeq:SessionSeq|undefined;private systemText:string|undefined
@@ -101,6 +140,7 @@ export class KiokukoHarnessAgent implements Agent {
     this.id=session.id;this.options={...options};this.model=new KiokukoHarnessModel(session,this.options);this.scope=createScope(ownerCtx,this,parent?{parent}:{});this.ctx=this.scope.ctx
     this.dispatch=agentEvents(this.ctx,this);this.inbox=new KiokukoInbox(session,this.dispatch,seed)
     for(const e of seed){if(e.type==='turn/start')this.turn=e.data.turn;if(e.type==='request/header')this.headerSeen=true}
+    this.checkRestoredHeader = this.headerSeen
     this.runtimeContextSeen=seed.some(event=>event.type==='user/message'&&event.data.source.kind==='runtime-context')
     const head=seed.find(e=>e.seq===session.surface.nodes[0]);if(head?.type==='system/message'){this.systemSeq=head.seq;this.systemText=head.data.message.content.map(b=>b.type==='text'?b.text:'').join('')}
   }
@@ -221,6 +261,10 @@ export class KiokukoHarnessAgent implements Agent {
             const internal=await this.lifecycle.preStep(payload,async()=>({kind:'enter',messages}))
             decision=internal
             if(internal.kind==='enter') {
+              if (this.checkRestoredHeader) {
+                await this.restoreCompactionBudget(modelSelection, signal)
+                this.checkRestoredHeader = false
+              }
               const stepPayload={...payload,messages:internal.messages,modelSelection}
               decision=await this.dispatch.waterfall('agent/pre-step',stepPayload,async()=>internal)
               if(decision.kind==='reject'&&!handled&&!signal.aborted) {
@@ -285,6 +329,18 @@ export class KiokukoHarnessAgent implements Agent {
       this.abort=undefined
     } while(!this.disposed&&(this.wake||this.inbox.nextTurn.length>0))
   }
+  /** Native pre-step pressure reads the last durable header before new input is claimed. */
+  private async restoreCompactionBudget(selection: Readonly<ModelSelection>, signal: AbortSignal) {
+    const header = this.session.requestHeader()
+    if (!header?.adapterDefaults?.maxTokens || !sameSelection(selection, header.config)) return
+    // An unavailable historical model should still go through normal request routing.
+    const model = await this.ctx.llm.resolveModelInfo(selection.provider, selection.model, signal).catch(() => undefined)
+    signal.throwIfAborted()
+    const maxTokens = boundedOutputDefault(header.config.maxTokens, model?.context?.contextWindow)
+    if (maxTokens !== undefined && this.session.requestHeader() === header) {
+      this.session.append('request/header', { reason: 'change', header: { ...header, config: { ...header.config, maxTokens } } })
+    }
+  }
   private commitInput(message:UserMessage):void {
     if(message.source.kind==='runtime-context') {
       const previous=this.retainedRuntimeContextEvent(),retained=previous?.data,block=message.content[0]
@@ -319,13 +375,21 @@ export class KiokukoHarnessAgent implements Agent {
     const proposed:LlmCallConfig={...modelSelection,...(this.options.maxTokens?{maxTokens:this.options.maxTokens}:{})}
     const config=await this.dispatch.waterfall('agent/request',{turn:this.turn,step:this.step,signal},async()=>proposed)
     this.attemptedProvider=config.provider;this.retryPolicy=undefined
-    const prepared=await this.ctx.llm.prepareCall(config,signal)
+    let boundedDefault = false
+    const prepared=await this.ctx.llm.prepareCall(config,signal,(controls,model)=>{
+      if (controls.maxTokens !== undefined) return controls
+      const maxTokens = boundedOutputDefault(model.defaultMaxTokens, model.context?.contextWindow)
+      if (maxTokens === undefined) return controls
+      boundedDefault = true
+      return { ...controls, maxTokens }
+    })
     this.retryPolicy=prepared.retryPolicy
     const tools=assembly?.tools??[]
     // Preserve which native definitions this request actually admitted. The
     // host's live view removes revoked/replaced registrations during streaming.
     const admittedTools = new Set<string>((toolSet as { view?(scope: object): ReadonlyMap<string, unknown> } | undefined)?.view?.(this).keys() ?? [])
-    this.session.append('request/header',{header:{config:prepared.config,...(tools.length?{tools}:{}),...(Object.keys(prepared.adapterDefaults??{}).length?{adapterDefaults:prepared.adapterDefaults}:{})},reason:this.headerSeen?'change':'initial'})
+    const adapterDefaults = boundedDefault ? { ...prepared.adapterDefaults, maxTokens: true as const } : prepared.adapterDefaults
+    this.session.append('request/header',{header:{config:prepared.config,...(tools.length?{tools}:{}),...(Object.keys(adapterDefaults??{}).length?{adapterDefaults}:{})},reason:this.headerSeen?'change':'initial'})
     this.headerSeen=true
     const text=assembly?renderPrompt(assembly):''
     if(this.systemText!==text){const event=this.session.append('system/message',{turn:this.turn,step:this.step,message:createSystemMessage(text)},
@@ -452,24 +516,49 @@ export class KiokukoAgentFactory implements AgentFactory {
   private readonly handles=new Set<AgentHandle>();private closed=false
   constructor(private readonly ctx:Context,private readonly defaults:HarnessOptions={}) {}
   async createAgent(ownerCtx:Context,options:CreateAgentOptions):Promise<AgentHandle> {
-    const session=this.ctx.sessions.prepare(options.sessionId,{...(options.meta?{meta:options.meta}:{}),...(options.seed?{seed:options.seed}:{}),...(options.inheritedEventCount!==undefined?{inheritedEventCount:options.inheritedEventCount}:{})})
+    if (separateSessionStore) {
+      const data = await (this.ctx as Context & DataRuntime).sessionData.create(options.sessionId, options.meta, options)
+      return this.createFromData(ownerCtx, data, { ...options, mode: 'create' })
+    }
+    const legacyStore = this.ctx.sessions as typeof this.ctx.sessions & LegacyStore
+    const session = legacyStore.prepare(options.sessionId, options)
     const persistence=this.ctx.get('sessionPersistence',false) as any
     const stored:PersistenceHandle|undefined=await persistence?.create(session.header,{inheritedEventCount:session.inheritedEventCount,...(options.signal?{signal:options.signal}:{})})
-    return this.publish(ownerCtx,session,options,'startup',options.seed??[],stored)
+    return this.publish(ownerCtx,session,options,'startup',options.seed??[],legacyStorage(session, stored))
   }
   async resume(ownerCtx:Context,options:ResumeAgentOptions):Promise<AgentHandle> {
     const persistence=this.ctx.get('sessionPersistence',false) as any
     if(!persistence)throw new Error('Kiokuko resume requires the DSH session persistence service')
+    if (separateSessionStore) {
+      const data = await (this.ctx as Context & DataRuntime).sessionData.open(options.resumeSessionId, { mode: 'write', ...(options.signal && { signal: options.signal }) })
+      return this.createFromData(ownerCtx, data, { ...options, mode: 'restore' })
+    }
     const stored:PersistenceHandle=await persistence.open(options.resumeSessionId,'write',options.signal?{signal:options.signal}:{})
     try { const read=await stored.read(0,undefined,options.signal?{signal:options.signal}:{})
       const closers=interruptedTurnClosers(read.events);if(closers.length)await stored.append(closers)
       const seed=[...read.events,...closers]
-      const session=this.ctx.sessions.prepare(options.resumeSessionId,{seed,meta:structuredClone(stored.header),inheritedEventCount:stored.inheritedEventCount,eventState:read.eventState})
-      return await this.publish(ownerCtx,session,options,'resume',seed,stored,seed.length)
+      const legacyStore = this.ctx.sessions as typeof this.ctx.sessions & LegacyStore
+      const session = legacyStore.prepare(options.resumeSessionId, {
+        seed, meta: structuredClone(stored.header), inheritedEventCount: stored.inheritedEventCount, eventState: read.eventState,
+      })
+      return await this.publish(ownerCtx,session,options,'resume',seed,legacyStorage(session, stored, seed.length))
     } catch(error) { await stored.close();throw error }
   }
-  private async publish(ownerCtx:Context,session:Session,options:CreateAgentOptions|ResumeAgentOptions,source:SessionStartSource,seed:readonly SessionEvent[],stored?:PersistenceHandle,storedCount=0):Promise<AgentHandle> {
-    if(this.closed){await stored?.close();throw new Error('Kiokuko factory is stopped')}
+  async createFromData(ownerCtx: Context, data: WritableSessionData, options: DataOptions): Promise<AgentHandle> {
+    let closing: Promise<void> | undefined
+    const close = () => closing ??= data.close()
+    try {
+      options.signal?.throwIfAborted()
+      const session = (this.ctx as Context & DataRuntime).sessions.prepare(data, { mode: options.mode })
+      return await this.publish(ownerCtx, session, options, options.mode === 'create' ? 'startup' : 'resume',
+        session.snapshotEvents(), { flushBeforeEntry: () => data.flush(), close })
+    } catch (error) {
+      await close()
+      throw error
+    }
+  }
+  private async publish(ownerCtx:Context,session:Session,options:PublicationOptions,source:SessionStartSource,seed:readonly SessionEvent[],storage?: { flushBeforeEntry(): Promise<void>; close(): Promise<void> }):Promise<AgentHandle> {
+    if(this.closed){await storage?.close();throw new Error('Kiokuko factory is stopped')}
     const abort=new AbortController(),signal=options.signal?AbortSignal.any([options.signal,abort.signal]):abort.signal
     const previous=source==='resume'?session.requestHeader():undefined
     const restored:AgentOptions=previous?{provider:previous.config.provider,model:previous.config.model,
@@ -485,7 +574,7 @@ export class KiokukoAgentFactory implements AgentFactory {
         failures.push(error)
         try{agent.reportDisposalFailure(error)}catch(notification){failures.push(notification)}
       }
-      for(const cleanup of [()=>stored?.close(),()=>agent.scope.dispose(),()=>detachAgent?.(),()=>detachSession?.()]){
+      for(const cleanup of [()=>storage?.close(),()=>agent.scope.dispose(),()=>detachAgent?.(),()=>detachSession?.()]){
         try{await cleanup()}catch(error){failures.push(error)}
       }
       this.handles.delete(handle)
@@ -497,7 +586,7 @@ export class KiokukoAgentFactory implements AgentFactory {
     const ownedDispose=()=>Promise.all([dispose(),unfollow()]).then(()=>undefined);handle.dispose=ownedDispose
     try {
       signal.throwIfAborted()
-      if(stored&&session.seq>storedCount)await stored.append(session.snapshotEvents(storedCount as any))
+      await storage?.flushBeforeEntry()
       // Native subagent setup appends its descriptor and working directory.
       // The Session must be store-owned and announced before those records;
       // the Agent itself remains unpublished and cannot run until setup commits.

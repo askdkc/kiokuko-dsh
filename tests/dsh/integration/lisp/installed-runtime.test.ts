@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { DatabaseSync } from 'node:sqlite'
-import { appendFile, cp, link, mkdir, mkdtemp, readFile, realpath, rename, rm } from 'node:fs/promises'
+import { appendFile, cp, link, mkdir, mkdtemp, readdir, readFile, realpath, rename, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -10,6 +10,8 @@ import { migrateDatabase } from '../../../../src/db/migrate.js'
 import { LispConfig } from '../../../../src/dsh/lisp/contracts.js'
 import { LispManager } from '../../../../src/dsh/lisp/manager.js'
 import { LispStore } from '../../../../src/dsh/lisp/store.js'
+import { prepareLayout } from '../../../../src/dsh/lisp/sandbox.js'
+import { LispWorker } from '../../../../src/dsh/lisp/worker.js'
 import { workingLispTask } from '../../helpers/lisp-task.js'
 
 test('installed executable: relocation, no external SBCL, dynamic compilation and persistent isolated sessions', {
@@ -38,8 +40,26 @@ test('installed executable: relocation, no external SBCL, dynamic compilation an
     await link(join(installed, 'manifest.json'), join(base, 'store-manifest.json'))
     await link(join(installed, 'kiokuko-lisp'), linkedExecutable)
     await built.descriptor.close()
-    const relocated=await installedLispRuntime(moved);assert.equal(relocated?.key, built.key);await relocated?.descriptor.close()
     const config = LispConfig.parse({ enabled: true, executionMode: 'protected', sbclPath: '/no-external-sbcl', startupTimeoutMs: 60000 })
+    const relocated = await installedLispRuntime(moved)
+    assert.ok(relocated)
+    assert.equal(relocated.key, built.key)
+    // Only the store entry remains by launch time. The verified image must
+    // still be able to open its embedded core from inside the sandbox.
+    const layout = await prepareLayout(join(base, 'pinned-worker'), moved)
+    layout.compiled = relocated.path
+    layout.runtimeExecutable = relocated.executable
+    layout.runtimeDescriptor = relocated.descriptor
+    const worker = new LispWorker(layout, config)
+    await rm(relocated.executable)
+    try {
+      await worker.start()
+      assert.deepEqual(await readdir(layout.inputs), [], 'startup releases the private launch image')
+      const result = await worker.request('eval', { code: '(+ 40 2)' }, 10000)
+      assert.ok(result.ok)
+      assert.partialDeepStrictEqual(result.value, { printed: '(42)' })
+    } finally { await worker.stop() }
+    await link(linkedExecutable, relocated.executable)
     manager = new LispManager({ dataRoot: join(base, 'data'), library: moved, config, store: new LispStore(async fn => fn(db)) })
     await manager.start()
     const owner = { sessionId: 'installed-session', agentId: 'main', root }

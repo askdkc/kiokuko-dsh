@@ -1,3 +1,4 @@
+import { sessionServiceModules } from '../helpers/session-modules.mjs'
 import { mountNativeExecutor } from '../helpers/native-tools.js'
 import assert from 'node:assert/strict'
 import test from 'node:test'
@@ -17,7 +18,7 @@ async function setup(){
   const mods=await Promise.all(['cordis','llm','session','session-projection','system-prompt','tools','agent','agent-loop','user-questions'].map(n=>import((['agent-loop','dsh-agent-loop'].includes(n) ? new URL("../helpers/kiokuko-driver.mjs",import.meta.url).href : pathToFileURL(join(packages,'@deepseek-ai',n==='cordis'?n:`dsh-${n}`,'lib/index.js')).href))))
   const [cordis,llm,session,projection,systemPrompt,tools,agents,loop,questions]=mods
   const ctx=new cordis.Context(),fibers:any[]=[],asked:any[]=[],errors:any[]=[]
-  for(const plugin of [llm,session,projection,systemPrompt,tools,agents,questions])fibers.push(await ctx.plugin(plugin.default,plugin===systemPrompt?{persona:''}:undefined))
+  for(const plugin of [llm,...await sessionServiceModules(session),projection,systemPrompt,tools,agents,questions])fibers.push(await ctx.plugin(plugin.default,plugin===systemPrompt?{persona:''}:undefined))
   await mountNativeExecutor(ctx, process.env.KIOKUKO_DSH_PACKAGE_ROOT!, fibers)
     fibers.push(await ctx.plugin(loop.default,{agents:[]}))
   const mock=nativeMock(llm);let hold:any,mainCalls=0,answer:(q:any)=>any=()=>{throw Error('no answer configured')}

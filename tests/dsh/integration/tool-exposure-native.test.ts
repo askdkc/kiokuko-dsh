@@ -1,3 +1,4 @@
+import { sessionServiceModules } from '../helpers/session-modules.mjs'
 import { toolSchemas } from '../../../src/dsh/tool-registry.js'
 import { answerTaskStartup } from '../helpers/task-startup-fixture.js'
 import { mountNativeTools } from '../helpers/native-tools.js'
@@ -44,7 +45,7 @@ async function harness() {
     import(modulePath('dsh-subagent-spawn-in-process', 'packages/subagent/subagent-spawn-in-process')),
   ])
   const ctx = new cordis.Context(), fibers: any[] = []
-  for (const [plugin, config] of [[llm.default], [session.default], [projection.default], [prompt.default, { persona: '' }], [tools.default], [agents.default], [skills.default], [loop.default, { agents: [] }], [subagents.default], [spawn, { providerName: 'spawn' }]]) {
+  for (const [plugin, config] of [[llm.default], ...(await sessionServiceModules(session)).map(module => [module.default]), [projection.default], [prompt.default, { persona: '' }], [tools.default], [agents.default], [skills.default], [loop.default, { agents: [] }], [subagents.default], [spawn, { providerName: 'spawn' }]]) {
     if (plugin === tools.default) { await mountNativeTools(ctx, tools, packageRoot, fibers); continue }
       const fiber = ctx.plugin(plugin, config); fibers.push(fiber); await fiber
   }
@@ -275,7 +276,10 @@ return ({ answers: request.questions.map((question: any) => ({ id: question.id, 
           prepareExtensions: async () => ({ fields: {}, accept: async () => {} }) }))
       } })
     } else {
-      wire = h.ctx.plugin(pi, { providers: { [protocol.provider]: { api: protocol.api, baseURL: protocol.name === 'anthropic' ? protocol.host : `${protocol.host}/v1`, apiKeyEnv: 'KIOKUKO_FIXTURE_TOKEN', retryPolicy: { mode: 'normal', maxRetries: 0 }, models: [{ id: protocol.model, contextWindow: 32768, maxTokens: 1024 }] } } })
+      // Each arm measures complete serialized tool declarations; the intercepted endpoint
+      // does not maintain provider-side Anthropic message threads.
+      const compat = protocol.name === 'anthropic' ? { compat: { supportsMessageThreads: false } } : {}
+      wire = h.ctx.plugin(pi, { providers: { [protocol.provider]: { ...compat, api: protocol.api, baseURL: protocol.name === 'anthropic' ? protocol.host : `${protocol.host}/v1`, apiKeyEnv: 'KIOKUKO_FIXTURE_TOKEN', retryPolicy: { mode: 'normal', maxRetries: 0 }, models: [{ id: protocol.model, contextWindow: 32768, maxTokens: 1024 }] } } })
     }
     await wire
     await mountFixture('full')
@@ -292,7 +296,7 @@ return ({ answers: request.questions.map((question: any) => ({ id: question.id, 
     const fullAgent = await createAgent(h.session.SessionId('tool-exposure-baseline'), { provider: protocol.provider, model: protocol.model }, { cwd: h.root })
     await preparedTurn(fullAgent)
     const fullBody = requests[1]?.body
-    assert.ok(fullBody)
+    assert.ok(fullBody, JSON.stringify(fullAgent.session.snapshotEvents().filter((event: any) => event.type === 'turn/end').map((event: any) => event.data)))
     assert.deepEqual(modelFacingNames(fullBody), [...DSH_MODEL_FACING_OPERATIONS].sort())
     await mountFixture('phase')
     const phaseAgent = await createAgent(h.session.SessionId('tool-exposure-phase'), { provider: protocol.provider, model: protocol.model }, { cwd: h.root })

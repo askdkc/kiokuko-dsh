@@ -1,6 +1,6 @@
 {
   "name": "kiokuko-dsh",
-  "version": "0.2.82",
+  "version": "0.2.87",
   "description": "Kiokuko plugin for DeepSeek Harness",
   "type": "module",
   "license": "MIT",
@@ -260,7 +260,7 @@
     "test:ci:repeated:normal": "node scripts/run-ci-native.mjs e2e-repeated-normal",
     "test:ci:lisp": "node scripts/run-ci-native.mjs lisp",
     "test:ci:prepare": "npm run verify:prepare",
-    "test:ci:embedding": "node scripts/run-local-embedding-smoke.mjs --offline",
+    "test:ci:embedding": "node scripts/verify-local-embedding-model.mjs --offline",
     "test:ci:approval:web": "npm run build && node scripts/run-ci-native.mjs browser-approval",
     "test:ci:coding:web": "npm run build && node scripts/run-ci-native.mjs browser-coding",
     "test:ci:shortcuts:web": "npm run build && node scripts/run-ci-native.mjs browser-shortcuts",
@@ -301,6 +301,7 @@
     "@deepseek-ai/dsh-llm": "*",
     "@deepseek-ai/dsh-llm-pi-ai": "*",
     "@deepseek-ai/dsh-session": "*",
+    "@deepseek-ai/dsh-session-store": "*",
     "@deepseek-ai/dsh-tools": "*",
     "@huggingface/hub": "^2.16.1",
     "@huggingface/transformers": "^4.2.0",
@@ -308,6 +309,9 @@
   },
   "peerDependenciesMeta": {
     "@deepseek-ai/dsh-session": {
+      "optional": true
+    },
+    "@deepseek-ai/dsh-session-store": {
       "optional": true
     },
     "@huggingface/hub": {

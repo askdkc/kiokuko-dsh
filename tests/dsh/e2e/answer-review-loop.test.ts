@@ -1,3 +1,4 @@
+import { sessionServiceModules } from '../helpers/session-modules.mjs'
 import { answerFixtureScope } from '../helpers/intake-fixture.js'
 import { answerTaskStartup } from '../helpers/task-startup-fixture.js'
 import { mountNativeTools } from '../helpers/native-tools.js'
@@ -51,7 +52,7 @@ for (const host of ['full', 'core'] as const) for (const scenario of ['finding',
     return choices.includes('abstain') ? 'abstain' : choices[0]!
   })})
   try {
-    for (const [plugin, config] of [[llm.default],[session.default],[projection.default],[prompt.default,{persona:''}],[tools.default],[agents.default],[skills.default],[loop.default,{agents:[]}]]) {
+    for (const [plugin, config] of [[llm.default],...(await sessionServiceModules(session)).map(module => [module.default]),[projection.default],[prompt.default,{persona:''}],[tools.default],[agents.default],[skills.default],[loop.default,{agents:[]}]]) {
       if (plugin === tools.default) { await mountNativeTools(ctx, tools, packageRoot!, fibers); continue }
       const fiber = ctx.plugin(plugin,config); fibers.push(fiber); await fiber
     }

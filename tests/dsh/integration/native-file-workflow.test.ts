@@ -1,3 +1,4 @@
+import { sessionServiceModules } from '../helpers/session-modules.mjs'
 import { executeNativeTool, mountNativeTools } from '../helpers/native-tools.js'
 import assert from 'node:assert/strict'
 import test from 'node:test'
@@ -21,7 +22,7 @@ test('native file workflow preserves sequential edits and reconciles metadata dr
   const path = join(root, 'PLAN.md'), ctx = new cordis.Context(), fibers: any[] = []
   let handle: any
   try {
-    for (const plugin of [llm, sessions, projection, prompt, tools, agents, fs, directory, policy, files]) {
+    for (const plugin of [llm, ...await sessionServiceModules(sessions), projection, prompt, tools, agents, fs, directory, policy, files]) {
       if (plugin === tools) { await mountNativeTools(ctx, tools, packages, fibers); continue }
       fibers.push(await ctx.plugin(plugin.default ?? plugin, plugin === fs ? { cwd: root }
         : plugin === directory ? { defaultDirectory: root } : plugin === prompt ? { persona: '' } : undefined))

@@ -4,7 +4,8 @@ import {readFile} from 'node:fs/promises'
 import YAML from 'yaml'
 import { Context } from '@deepseek-ai/cordis'
 import Agents from '@deepseek-ai/dsh-agent'
-import Sessions, { SessionId } from '@deepseek-ai/dsh-session'
+import { sessionDataInjection, sessionPlugins } from '../helpers/session-runtime.js'
+import { SessionId } from '@deepseek-ai/dsh-session'
 import Projections from '@deepseek-ai/dsh-session-projection'
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
 import Tools from '@deepseek-ai/dsh-tools'
@@ -24,13 +25,13 @@ test('legacy compatibility overlay restores one stock factory and removes its Ki
   assert.equal(rows.some((r:any)=>r.insert),false,'Overlay must not duplicate bundle entries')
 })
 
-async function fixture(productionPlugin = false, maxSteps?: number, nativeTools = productionPlugin) {
+async function fixture(productionPlugin = false, maxSteps?: number, nativeTools = productionPlugin, modelDefaults: { defaultMaxTokens?: number } = {}) {
   const ctx = new Context(), requests: unknown[] = []
-  for (const plugin of [Llm, Sessions, Projections, Agents]) await ctx.plugin(plugin)
+  for (const plugin of [Llm, ...sessionPlugins, Projections, Agents]) await ctx.plugin(plugin)
   if (nativeTools) for (const plugin of [SystemPrompt, Tools]) await ctx.plugin(plugin)
   if (nativeTools) await ctx.plugin(NativeExecutor)
   ctx.llm.registerAdapter(['harness-fixture'], new class extends LlmAdapter {
-    override async resolveModel(provider: string, model: string) { return { provider, id: model, name: model, context: { contextWindow: 32768 } } }
+    override async resolveModel(provider: string, model: string) { return { provider, id: model, name: model, ...modelDefaults, context: { contextWindow: 32768 } } }
     async *stream(options: any) {
       requests.push(options)
       yield { type: 'block-start' as const, index: 0, blockType: 'text' as const }
@@ -40,13 +41,40 @@ async function fixture(productionPlugin = false, maxSteps?: number, nativeTools 
   }())
   let factory!: KiokukoAgentFactory
   const limits = maxSteps === undefined ? {} : { maxSteps }
-  const plugin = productionPlugin ? await ctx.plugin(Harness, {provider:'harness-fixture',model:'contract-model',...limits}) : await ctx.plugin({name:'harness-contract',inject:['agents','sessions','llm',...(nativeTools?['tools','systemPrompt']:[])],apply(scope:Context) {
+  const plugin = productionPlugin ? await ctx.plugin(Harness, {provider:'harness-fixture',model:'contract-model',...limits}) : await ctx.plugin({name:'harness-contract',inject:['agents','sessions',...sessionDataInjection,'llm',...(nativeTools?['tools','systemPrompt']:[])],apply(scope:Context) {
     factory = new KiokukoAgentFactory(scope, { provider: 'harness-fixture', model: 'contract-model', ...limits })
     scope.agents.setFactory(factory)
   }})
   if (productionPlugin) factory = ctx.kiokukoHarness
   return { ctx, factory, requests, async close() { await factory.dispose(); await plugin.dispose(); await ctx.fiber.dispose() } }
 }
+
+test('a SessionData handoff closes exactly once on teardown or failed setup', { skip: !sessionDataInjection.length }, async () => {
+  const f = await fixture(true)
+  try {
+    for (const failSetup of [false, true]) {
+      const id = SessionId(`data-handoff-${failSetup}`)
+      const data = await f.ctx.sessionData.create(id)
+      const close = data.close.bind(data)
+      let closes = 0
+      data.close = async () => { closes++; await close() }
+      const result = f.ctx.agents.createFromData(data, {
+        mode: 'create',
+        setup() { if (failSetup) throw new Error('setup rejected') },
+      })
+      if (failSetup) {
+        await assert.rejects(result, /setup rejected/)
+      } else {
+        const handle = await result
+        assert.equal(handle.agent.session.id, id)
+        assert.equal(closes, 0)
+        await handle.dispose()
+      }
+      assert.equal(closes, 1)
+      assert.equal(f.ctx.sessions.get(id), undefined)
+    }
+  } finally { await f.close() }
+})
 
 for (const productionPlugin of [false, true]) for (const cancel of [false, true]) {
   test(`${productionPlugin ? 'plugin' : 'factory'} defaults let work ${cancel ? 'be cancelled' : 'finish'} beyond 128 steps`, async () => {
@@ -963,6 +991,63 @@ test('same-tick disposal rejects new input and never calls provider',async()=>{
     assert.equal(agent.inbox.nextTurn.length,0)
     assert.equal(agent.session.snapshotEvents().filter(e=>e.type==='turn/end').at(-1)?.data.reason.kind,'aborted')
   } finally {await f.close()}
+})
+
+test('retains a default leaving exactly 25% input and honors explicit output limits', async () => {
+  const f = await fixture(true, undefined, true, { defaultMaxTokens: 24_576 })
+  try {
+    for (const maxTokens of [undefined, 32_767]) {
+      const { agent } = await f.ctx.agents.create({
+        sessionId: SessionId(`output-limit-${maxTokens ?? 'default'}`),
+        agentOptions: maxTokens === undefined ? {} : { maxTokens },
+      })
+      agent.followup(stopRaceMessage('Hello'))
+      await agent.whenIdle()
+      assert.equal(agent.session.requestHeader()?.config.maxTokens, maxTokens ?? 24_576)
+    }
+  } finally { await f.close() }
+})
+
+for (const defaultMaxTokens of [96_001, 128_000]) for (const resume of [false, true]) test(`output default ${defaultMaxTokens} permits automatic pressure compaction (legacy history: ${resume})`, async () => {
+  const f = await fixture(true)
+  const { default: TokenMeter } = await import('@deepseek-ai/dsh-token-meter')
+  const compactionPackage = '@deepseek-ai/dsh-compaction-basic'
+  const { default: BasicCompaction } = await import(compactionPackage)
+  try {
+    await f.ctx.plugin(TokenMeter)
+    await f.ctx.plugin(BasicCompaction)
+    const requests: string[] = []
+    f.ctx.llm.registerAdapter(['ink2mini'], new class extends LlmAdapter {
+      override async resolveModel(provider: string, model: string) {
+        return { provider, id: model, name: model, context: { contextWindow: 128000 }, defaultMaxTokens }
+      }
+      async *stream(options: any) {
+        requests.push(options.purpose === 'compaction' ? 'summary' : 'conversation')
+        yield { type: 'block-start' as const, index: 0, blockType: 'text' as const }
+        yield { type: 'block-end' as const, index: 0, block: { type: 'text' as const, text: 'Earlier research concluded.' } }
+        yield { type: 'finish' as const, reason: { kind: 'stop' as const } }
+      }
+    }())
+    const options = { sessionId: SessionId('full-window-default'), agentOptions: { provider: 'ink2mini', model: 'qwen4-35b' } }
+    let handle = await f.ctx.agents.create(options)
+    for (const section of ['First source. ', 'Second source. ']) {
+      handle.agent.followup(stopRaceMessage(section.repeat(5500)))
+      await handle.agent.whenIdle()
+    }
+    if (resume) {
+      const seed = handle.agent.session.snapshotEvents().map(event => event.type === 'request/header'
+        ? { ...event, data: { ...event.data, header: { ...event.data.header, config: { ...event.data.header.config, maxTokens: defaultMaxTokens }, adapterDefaults: { maxTokens: true as const } } } } : event)
+      await handle.dispose()
+      handle = await f.ctx.agents.create({ ...options, seed })
+    }
+    const { agent } = handle
+    agent.followup(stopRaceMessage('Continue the research.'))
+    await agent.whenIdle()
+    assert.equal(agent.session.requestHeader()?.config.maxTokens, 32_000)
+    assert.deepEqual(requests, ['conversation', 'conversation', 'summary', 'conversation'])
+    assert.ok(agent.session.deriveMessages().some(m => m.role === 'user' && String(m.source.kind) === 'compact-checkpoint'))
+    assert.match(JSON.stringify(agent.session.deriveMessages().at(-2)), /Continue the research/)
+  } finally { await f.close() }
 })
 
 test('a capped answer continues in the same turn after native pressure compaction', async () => {

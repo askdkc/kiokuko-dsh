@@ -1,3 +1,4 @@
+import { sessionServiceModules } from '../helpers/session-modules.mjs'
 import { mountNativeConnection } from '../helpers/native-connection.js'
 import { mountNativeTools } from '../helpers/native-tools.js'
 import assert from 'node:assert/strict'
@@ -52,7 +53,7 @@ for (const armed of [false, true]) test(`Deep native: ${armed ? 'armed human inp
   ])
   provider.listModels = async (id: string) => [{ provider: id, id: 'mock', name: 'Mock' }]
   const ctx = new cordis.Context()
-  for (const plugin of [llm, session, projection, systemPrompt, workingDirectory, fsLocal, tools, agents, skills, subagents, commands]) { if (plugin === tools) await mountNativeTools(ctx, tools, process.env.KIOKUKO_DSH_PACKAGE_ROOT!, []); else await ctx.plugin(plugin.default,
+  for (const plugin of [llm, ...await sessionServiceModules(session), projection, systemPrompt, workingDirectory, fsLocal, tools, agents, skills, subagents, commands]) { if (plugin === tools) await mountNativeTools(ctx, tools, process.env.KIOKUKO_DSH_PACKAGE_ROOT!, []); else await ctx.plugin(plugin.default,
     plugin === systemPrompt ? { persona: '' } : plugin === workingDirectory ? { defaultDirectory: root } : plugin === fsLocal ? { cwd: root } : undefined) }
   await ctx.plugin(harness); await ctx.plugin(spawn, { providerName: 'spawn' })
   ctx.llm.registerAdapter(['mock'], provider)

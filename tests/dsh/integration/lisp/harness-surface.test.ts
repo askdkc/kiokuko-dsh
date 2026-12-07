@@ -1,3 +1,4 @@
+import { sessionServiceModules } from '../../helpers/session-modules.mjs'
 import { toolSchemas } from '../../../../src/dsh/tool-registry.js'
 import assert from 'node:assert/strict'
 import test from 'node:test'
@@ -33,7 +34,7 @@ test('replacement child owns a persistent runtime, never parent authority or den
  t.mock.method(LispWorker.prototype,'stop',async function(this:LispWorker){stopped.add(this)})
  t.mock.method(LispWorker.prototype,'request',async()=>({version:1,type:'result',id:'fixture',ok:true,value:{printed:'(:PROTECTED)',json:null},proposals:[]}))
  try{
-  for(const m of [llm,sessions,projections,prompt,tools,commands,agents]){if(m===tools)await mountNativeTools(ctx,tools,packages,fibers);else fibers.push(await ctx.plugin(m.default,m===prompt?{persona:''}:undefined))}
+  for(const m of [llm,...await sessionServiceModules(sessions),projections,prompt,tools,commands,agents]){if(m===tools)await mountNativeTools(ctx,tools,packages,fibers);else fibers.push(await ctx.plugin(m.default,m===prompt?{persona:''}:undefined))}
   fibers.push(await ctx.plugin(harness))
   ctx.tools.register(tools.defineTool({name:'write',description:'Fixture effect',parameters:{content:{type:'string',required:true}},output:{schema:{type:'object',properties:{},additionalProperties:false},render:()=>[]},execute:async()=>{writes++;return{}}}))
   surface=await mountLispSurface(ctx,{withDatabase:async(fn:any)=>fn(db)} as any,LispConfig.parse({enabled:true,executionMode:'development'}))

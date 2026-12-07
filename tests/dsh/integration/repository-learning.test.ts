@@ -1034,3 +1034,38 @@ test('fork recovery skips inherited turns and automatic delivery does not accumu
     assert.equal((await f.snapshot()).turnCount, before.turnCount);
   } finally { await f.close(); }
 });
+
+test("long turns retain instructions, tool failures and retry evidence in chronological order", async () => {
+  const f = await fixture(false, { mode: "automatic" });
+  try {
+    const a = f.agent("long-turn");
+    a.append("turn/start", { turn: 1 });
+    const expected: string[] = [];
+    function observe(type: string, data: object, retained = true) {
+      const event = a.append(type, { turn: 1, ...data });
+      if (retained) expected.push(`native:long-turn:${event.seq}`);
+    }
+    for (let i = 0; i < 5; i++) {
+      observe("user/message", { source: { kind: "user" }, content: `Use database ${i}` }, i > 0);
+    }
+    for (let i = 0; i < 4; i++) {
+      for (const error of ["Connection refused", "Retry timed out"]) {
+        observe("tool/result", { message: { isError: true, content: error } });
+      }
+      observe("tool/call", { name: "bash", arguments: { command: "check-db --local" } });
+      observe("tool/result", { message: { isError: false, content: "Connected" } });
+    }
+    for (let i = 0; i < 79; i++) {
+      observe("tool/result", { message: { isError: false, content: `Read file ${i}` } }, i >= 67);
+    }
+    const end = a.append("turn/end", { turn: 1, reason: { kind: "completed" } });
+    await f.memory.whenIdle();
+    assert.equal(f.host.modelCalls.length, 1);
+    const evidence = JSON.parse(f.host.modelCalls[0].messages[0].content[0].text);
+    assert.deepEqual(evidence.observations.map((o: { ref: string }) => o.ref), expected);
+    assert.equal(evidence.omittedObservations, 68);
+    assert.deepEqual(new Set(evidence.evidenceRefs), new Set([...expected, `native:long-turn:${end.seq}`]));
+  } finally {
+    await f.close();
+  }
+});

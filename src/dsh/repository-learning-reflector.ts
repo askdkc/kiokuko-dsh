@@ -3,6 +3,34 @@ import { findSecretInValue } from "../memory/secrets.js";
 import { scrubAgenticReplayText } from "./agenticreplay-security.js";
 import { abortable } from "./http-json.js";
 
+type Observation = {
+  ref: string;
+  type: string;
+  text: string;
+  toolEvidence?: "error" | "recovery";
+};
+
+const observationLimit = 32;
+
+/** Reserve the newest evidence in each category, then fill all free slots by recency. */
+export function selectReflectionObservations(observations: Observation[]): Observation[] {
+  if (observations.length <= observationLimit) return observations;
+  const remaining = { user: 4, error: 8, recovery: 8 };
+  const selected = new Set<number>();
+  for (let i = observations.length - 1; i >= 0; i--) {
+    const observation = observations[i]!;
+    const category = observation.type === "user/message" ? "user" : observation.toolEvidence;
+    if (category && remaining[category] > 0) {
+      remaining[category]--;
+      selected.add(i);
+    }
+  }
+  for (let i = observations.length - 1; selected.size < observationLimit; i--) {
+    selected.add(i);
+  }
+  return observations.filter((_, i) => selected.has(i));
+}
+
 /** The caller captures only host-observed events from one terminal native turn. */
 export interface RepositoryTurnReflectionInput {
   sessionId: string;
@@ -11,7 +39,8 @@ export interface RepositoryTurnReflectionInput {
   request: string;
   summary: string;
   evidenceRefs: string[];
-  observations: Array<{ ref: string; type: string; text: string }>;
+  observations: Observation[];
+  omittedObservations?: number;
   priorCompact: string;
 }
 
@@ -142,9 +171,9 @@ export async function reflectRepositoryTurn(
     return result("invalid", "observation_reference_mismatch");
   if (input.priorCompact.length > 8192)
     return result("invalid", "prior_compact_limit");
-  // Keep the latest corrections, and never allow citations to observations the
+  // Never allow citations to observations the
   // model did not receive. Non-observation refs identify explicit terminal facts.
-  const observations = input.observations.slice(-32);
+  const observations = selectReflectionObservations(input.observations);
   const observationRefs = new Set(input.observations.map(({ ref }) => ref));
   const refs = new Set([
     ...input.evidenceRefs.filter((ref) => !observationRefs.has(ref)),
@@ -162,7 +191,7 @@ export async function reflectRepositoryTurn(
       type: safe(observation.type, 80),
       text: safe(observation.text, 1024),
     })),
-    omittedObservations: Math.max(0, input.observations.length - 32),
+    omittedObservations: (input.omittedObservations ?? 0) + input.observations.length - observations.length,
     priorCompact: scrubAgenticReplayText(input.priorCompact),
   };
   // Only visible, repository-scoped hypothesis IDs can be retired. A malformed

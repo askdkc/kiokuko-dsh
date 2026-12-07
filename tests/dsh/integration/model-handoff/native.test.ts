@@ -1,3 +1,4 @@
+import { sessionServiceModules } from '../../helpers/session-modules.mjs'
 import { mountNativeExecutor } from '../../helpers/native-tools.js'
 import assert from 'node:assert/strict'
 import test from 'node:test'
@@ -25,7 +26,7 @@ for (const [layaMode, parentSession] of [[undefined, undefined], ['off', undefin
     }
   }
   const adapter = new ReasoningAdapter([mock.textResponse('Goal, accepted constraints, completed work and next action.'), mock.textResponse('Continuing the task.')], ['old', 'new'])
-  for (const plugin of [llm, sessions, projection, prompt, tools, registry, meter]) fibers.push(await ctx.plugin(plugin.default, plugin === prompt ? { persona: '' } : undefined))
+  for (const plugin of [llm, ...await sessionServiceModules(sessions), projection, prompt, tools, registry, meter]) fibers.push(await ctx.plugin(plugin.default, plugin === prompt ? { persona: '' } : undefined))
   await mountNativeExecutor(ctx, process.env.KIOKUKO_DSH_PACKAGE_ROOT!, fibers)
     fibers.push(await ctx.plugin(loop.default, { agents: [] }))
   fibers.push(await ctx.plugin(compaction.default, { auto: false }))

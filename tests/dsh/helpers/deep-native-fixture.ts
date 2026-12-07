@@ -1,3 +1,4 @@
+import { sessionServiceModules } from './session-modules.mjs'
 import { mountNativeTools } from './native-tools.js'
 import { execFileSync } from 'node:child_process'
 import { realpathSync } from 'node:fs'
@@ -26,7 +27,7 @@ export async function deepNativeFixture(makeScript: (mock: ReturnType<typeof nat
   if(!db.prepare("SELECT 1 FROM repositories WHERE workspace='deep-cases'").get()) registerRepositoryAndLocation(db,{repositoryId:'deep-cases',workspace:'deep-cases',displayName:'Deep cases',canonicalRoot:root,remoteFingerprint:null,bindingSchemaVersion:1,agentTemplateVersion:1});db.close()
   const mock=nativeMock(llm), provider=new mock.MockAdapter(makeScript(mock,root,dbPath))
   const ctx=new cordis.Context(), fibers:any[]=[]
-  for(const plugin of [llm,session,projection,systemPrompt,workingDirectory,fsLocal,tools,agents,skills,subagents,commands]) { if (plugin === tools) await mountNativeTools(ctx, tools, packages, fibers); else fibers.push(await ctx.plugin(plugin.default,plugin===systemPrompt?{persona:''}:plugin===workingDirectory?{defaultDirectory:root}:plugin===fsLocal?{cwd:root}:undefined)) }
+  for(const plugin of [llm,...await sessionServiceModules(session, packages),projection,systemPrompt,workingDirectory,fsLocal,tools,agents,skills,subagents,commands]) { if (plugin === tools) await mountNativeTools(ctx, tools, packages, fibers); else fibers.push(await ctx.plugin(plugin.default,plugin===systemPrompt?{persona:''}:plugin===workingDirectory?{defaultDirectory:root}:plugin===fsLocal?{cwd:root}:undefined)) }
   fibers.push(await ctx.plugin(harness));fibers.push(await ctx.plugin(spawn,{providerName:'spawn'}))
   if(options.questions) fibers.push(await ctx.plugin({name:'deep-case-questions',apply(c:any){return c.provide('userQuestions',{ask:options.questions})}}))
   const displayAdapters = new Map<string, typeof provider>()

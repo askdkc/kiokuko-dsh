@@ -42,13 +42,25 @@ for(const mode of ['full','compiled'] as const)test(`native ${mode}: feedback an
 
 test('approved first memory survives JSONL/reopened native agent; rejected steps store no model-visible snapshot',async()=>{
  const f=await nativeSkillFixture({packages,driver:'kiokuko',explicit:true,extra,prompts:new DshSkillPrompts({mode:'compiled'})})
- let handle:any,readHandle:any,writer:any,reader:any,off:()=>void=()=>{}
+ let handle:any,writer:any,reader:any,off:()=>void=()=>{}
  const errors:unknown[]=[],offError=f.ctx.on('agent/error',({error}:any)=>errors.push(error))
  try{
   const [cordis,jsonlModule,nativeSession]=await Promise.all(['cordis','dsh-session-persistence-jsonl','dsh-session'].map(name=>import(pathToFileURL(join(packages,'@deepseek-ai',name,'lib/index.js')).href)))
   const jsonl=jsonlModule.default??jsonlModule,root=join(dirname(f.dir),'history');writer=await f.ctx.plugin(jsonl,{root,compression:'none'})
   const readerContext=new cordis.Context();reader=await readerContext.plugin(jsonl,{root,compression:'none'})
   const id=nativeSession.SessionId('lifecycle-persisted'),body='Initial parser caution comes only from exact human approval'
+  const verifyPersistedEvents=async()=>{
+   const session=handle.agent.session
+   // A background learning event may arrive after the flush or while the independent reader is open.
+   const requiredCount=session.seq
+   assert.equal(await f.ctx.sessions.flush(session),true)
+   const readHandle=await readerContext.sessionPersistence.open(id,'read')
+   try{
+    const {events}=await readHandle.read()
+    assert.ok(events.length>=requiredCount,'the flush must persist every event through the checkpoint')
+    assert.deepEqual(events,session.snapshotEvents(0,events.length))
+   }finally{await readHandle.close()}
+  }
   const db=openConnection(join(dirname(f.dir),'state.sqlite3'));try{const workspace=db.prepare('SELECT workspace FROM repositories LIMIT 1').get<any>()!.workspace;await approveFixtureMemory(db,workspace,body,['parser'])}finally{db.close()}
   handle=await f.ctx.agents.create({sessionId:id,meta:{cwd:f.dir},agentOptions:{provider:'mock',model:'qwen3-coder'}})
   const turn=async()=>{handle.agent.followup(f.llm.createUserMessage({content:[{type:'text',text:'parser の仕組みを説明してください。'}],source:{kind:'user'}}));await handle.agent.whenIdle();assert.deepEqual(errors,[])}
@@ -58,11 +70,10 @@ test('approved first memory survives JSONL/reopened native agent; rejected steps
   const inspect=(request:any)=>{const memory=request.messages.filter((message:any)=>message.source?.sections?.some((section:any)=>section.name==='memory:approved-replay'));assert.equal(memory.length,1);assert.match(JSON.stringify(memory),/Initial parser caution/);return f.mock.textResponse('Approved source read.')}
   f.responses.push(inspect);handle.agent.steer(f.llm.createUserMessage({content:[{type:'text',text:'parser の元の依頼を続けてください。'}],source:{kind:'user'}}));await handle.agent.whenIdle();assert.deepEqual(errors,[])
   assert.equal(handle.agent.inbox.nextTurn.length,0);assert.equal(handle.agent.session.snapshotEvents().filter((event:any)=>event.type==='user/message'&&event.data.content?.some((b:any)=>b.text==='parser の仕組みを説明してください。')).length,1)
-  const session=handle.agent.session;await f.ctx.sessions.flush(session)
-  readHandle=await readerContext.sessionPersistence.open(id,'read');assert.deepEqual((await readHandle.read()).events,session.snapshotEvents());await readHandle.close();readHandle=undefined
+  await verifyPersistedEvents()
   await handle.dispose();handle=undefined
   handle=await f.ctx.agents.resume({resumeSessionId:id})
   f.responses.push(inspect);await turn();assert.equal(f.responses.length,0)
-  const resumed=handle.agent.session;await f.ctx.sessions.flush(resumed);readHandle=await readerContext.sessionPersistence.open(id,'read');assert.deepEqual((await readHandle.read()).events,resumed.snapshotEvents())
- }finally{off();offError();try{await readHandle?.close()}finally{try{await handle?.dispose()}finally{try{await reader?.dispose()}finally{try{await writer?.dispose()}finally{await f.close()}}}}}
+  await verifyPersistedEvents()
+ }finally{off();offError();try{await handle?.dispose()}finally{try{await reader?.dispose()}finally{try{await writer?.dispose()}finally{await f.close()}}}}
 })

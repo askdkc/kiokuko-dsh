@@ -1,3 +1,4 @@
+import { sessionServiceModules } from '../helpers/session-modules.mjs'
 import { mountNativeExecutor } from '../helpers/native-tools.js'
 /** Real native file reads; scripted generation does not establish model intent quality. */
 import assert from 'node:assert/strict'
@@ -74,7 +75,7 @@ for (const outcome of (kind === 'root' ? ['write', 'prepare-then-write', 'native
       before.close()
       const conflict=JSON.stringify({schemaVersion:1,repositoryId:kind==='repository-id'?owner.repositoryId:'repo_foreign',workspace:kind==='workspace'?owner.workspace:'project:foreign',agentFile:'AGENTS.md',templateVersion:1})
       if (kind !== 'completed-child') await writeFile(join(root,'.kiokuko.json'),conflict)
-      for (const plugin of [llm,sessions,projection,prompt,tools,agents,skills,fs,directory,policy,files])
+      for (const plugin of [llm,...await sessionServiceModules(sessions),projection,prompt,tools,agents,skills,fs,directory,policy,files])
         fibers.push(await ctx.plugin(plugin.default??plugin,plugin===fs?{cwd:root}:plugin===directory?{defaultDirectory:root}:plugin===prompt?{persona:''}:undefined))
       if(presentation==='native')await mountNativeExecutor(ctx,packages,fibers)
       if(presentation==='ptc'){

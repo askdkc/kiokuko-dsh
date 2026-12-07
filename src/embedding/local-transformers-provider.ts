@@ -6,13 +6,17 @@ import type { EmbeddingProvider, LocalEmbeddingProfileIdentity } from './types.j
 const MAX_INPUTS = 64;
 const MAX_INPUT_BYTES = 32 * 1024;
 
-function validateInputs(inputs: readonly string[]): readonly string[] {
+function validateInputs(inputs: readonly string[], profile: LocalEmbeddingProfileIdentity): readonly string[] {
   if (!Array.isArray(inputs) || inputs.length === 0 || inputs.length > MAX_INPUTS) {
     throw new KiokukoError('VALIDATION_ERROR', 'Local embedding input batch is invalid');
   }
   return inputs.map((input) => {
-    if (typeof input !== 'string' || input.length === 0 || Buffer.byteLength(input, 'utf8') > MAX_INPUT_BYTES || /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/u.test(input)) {
+    if (typeof input !== 'string' || input.length === 0 || /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/u.test(input)) {
       throw new KiokukoError('VALIDATION_ERROR', 'Local embedding input is invalid');
+    }
+    const prefix = [profile.queryPrefix, profile.documentPrefix].find(role => input.startsWith(role));
+    if (Buffer.byteLength(input, 'utf8') > MAX_INPUT_BYTES + (prefix?.length ?? 0)) {
+      throw new KiokukoError('VALIDATION_ERROR', 'Local embedding input exceeds the byte limit');
     }
     return input;
   });
@@ -45,7 +49,7 @@ export class LocalTransformersEmbeddingProvider implements EmbeddingProvider {
   }
 
   async embed(inputs: readonly string[], options: { signal?: AbortSignal } = {}): Promise<readonly Float32Array[]> {
-    const validInputs = validateInputs(inputs);
+    const validInputs = validateInputs(inputs, this.profile);
     if (options.signal?.aborted) throw new KiokukoError('SERVICE_UNAVAILABLE', 'Local embedding was interrupted');
     const runtime = await this.#load();
     const vectors = await runtime.embed(validInputs, options.signal);

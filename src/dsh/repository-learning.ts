@@ -34,6 +34,7 @@ import {
 } from "../memory/repository-learning.js";
 import {
   reflectRepositoryTurn,
+  selectReflectionObservations,
   type RepositoryTurnReflectionInput,
 } from "./repository-learning-reflector.js";
 import type { DecisionService } from './decisions/service.js';
@@ -85,6 +86,7 @@ type State = {
   request: string;
   observations: RepositoryTurnReflectionInput["observations"];
   omitted: number;
+  awaitingRecovery: boolean;
   refused: boolean;
   lastSeq: number;
 };
@@ -107,7 +109,7 @@ function proposalText(proposal: TurnProposal): string {
   ].join('\n\n');
 }
 const SECTION = "memory:repository-learning";
-const sessionRecords = import("@deepseek-ai/dsh-session").catch(
+const sessionRecords = import("./session-records.js").catch(
   () => undefined,
 );
 const compactText = (value: unknown, limit = 1200): string => {
@@ -266,6 +268,7 @@ export class DshRepositoryLearning {
       state.request = "";
       state.observations = [];
       state.omitted = 0;
+      state.awaitingRecovery = false;
       state.refused = false;
       return;
     }
@@ -326,16 +329,23 @@ export class DshRepositoryLearning {
     if (event.type === "assistant/message")
       value = `Assistant claim (not verified): ${compactText(event.data.message?.content, 1200)}`;
     if (value) {
-      const observation = {
+      const observation: State["observations"][number] = {
         ref: `native:${state.agent.session.id}:${event.seq}`,
         type: event.type,
         text: value,
       };
-      if (state.observations.length >= 40) {
-        state.observations.shift();
-        state.omitted++;
+      if (event.type === "tool/result" && event.data.message?.isError === true) {
+        observation.toolEvidence = "error";
+        state.awaitingRecovery = true;
+      } else if (state.awaitingRecovery && (event.type === "tool/call" || event.type === "tool/result")) {
+        // Temporal context for the failure, not proof that the repair worked.
+        observation.toolEvidence = "recovery";
+        if (event.type === "tool/result") state.awaitingRecovery = false;
       }
       state.observations.push(observation);
+      const selected = selectReflectionObservations(state.observations);
+      state.omitted += state.observations.length - selected.length;
+      state.observations = selected;
     }
     if (event.type !== "turn/end") return;
     const turn = state.turn;
@@ -372,6 +382,7 @@ export class DshRepositoryLearning {
       summary: `Native turn ${turn} ended with ${outcome}. Task success is unverified. Retained ${state.observations.length} source observations; omitted ${state.omitted}.`,
       evidenceRefs: [...state.observations.map((x) => x.ref), terminalRef],
       observations: structuredClone(state.observations),
+      omittedObservations: state.omitted,
       priorCompact: "",
     };
     this.enqueue(state.agent, input, event.seq);
@@ -675,6 +686,7 @@ export class DshRepositoryLearning {
       request: "",
       observations: [],
       omitted: 0,
+      awaitingRecovery: false,
       refused: false,
       lastSeq: -1,
     };

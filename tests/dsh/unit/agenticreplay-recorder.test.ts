@@ -434,11 +434,11 @@ test('global queue and open trace ceilings apply during writer creation', { time
     assert.ok(diagnostic.missingEvents > 0)
   } finally { release(); await f.dispose() }
 })
-test('nested tools preserve parent identity and a result-only attempt has no invented start', async () => {
+for (const format of ['symbol', 'object']) test(`nested tools preserve ${format} parent identity and a result-only attempt has no invented start`, async () => {
   const f = await agenticReplayFixture()
   try {
     const parent = { token: Symbol(), callId: 'root', rootCallId: 'root', name: 'run_code', arguments: {} }
-    const child = { token: Symbol(), parent: parent.token, callId: 'child', rootCallId: 'root', name: 'read', arguments: {} }
+    const child = { token: Symbol(), parent: format === 'symbol' ? parent.token : { token: parent.token, environment: {} }, callId: 'child', rootCallId: 'root', name: 'read', arguments: {} }
     f.recorder.preTool(f.binding, parent); f.recorder.preTool(f.binding, child)
     f.recorder.toolResult(f.binding, child, { isError: false, content: [] })
     f.recorder.toolResult(f.binding, parent, { isError: false, content: [] })

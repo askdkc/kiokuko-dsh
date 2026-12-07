@@ -2,7 +2,7 @@ import { browseToolEffect, codingContinuation } from './coding-workflow/intent.j
 import { programBinding, type DeclaredStep } from './tool-registry.js'
 import { preparationCarrierResult } from './preparation-carrier-result.js'
 import { measureIntakePhase, withIntakeTiming, type IntakePhase } from './intake-timing.js'
-import { REQUEST_SOURCE_TOOL, RequestSourceReadSchema, readRequestSource, requestSourceManifest, bindRequestSourceContext } from './request-sources.js'
+import { REQUEST_SOURCE_TOOL, RequestSourceReadSchema, readRequestSource, requestSourceManifest, requestSourcePreview, bindRequestSourceContext } from './request-sources.js'
 import { revalidateResumedRequest } from './request-resume.js'
 import { isNativeSubagent, parentOnlyTaskToolMessage } from './native-subagent.js'
 import { RepositoryBindingConflict } from '../repository/binding.js'
@@ -147,6 +147,7 @@ interface Execution {
   readonly arguments: unknown
   readonly signal: AbortSignal
   readonly parent?: unknown
+  readonly environment?: unknown
   readonly token?: symbol
 }
 interface Definition {
@@ -2412,7 +2413,7 @@ export class OnDemandIntake {
                 id,
                 revision,
                 digest,
-                text: text.slice(0, 1024),
+                text: requestSourcePreview(text),
                 length: text.length,
                 truncated: text.length > 1024,
                 evidenceRef: `proposal:${canonicalContentHash([id, revision, digest])}`,
@@ -2579,11 +2580,16 @@ export class OnDemandIntake {
   /** Exact registered native-tool proof, never a model flag or a generic task-control bypass. */
   private nativeParent(execution: Execution): boolean {
     if (execution.parent === undefined) return true
-    if (typeof execution.parent !== 'symbol') return false
-    const parent = this.#nativePrograms.get(execution.parent)
-    return !!parent && parent.agent === execution.agent &&
-      (this.unownedNative(parent) ||
-        (this.bound(parent)?.nativeUnowned === true && this.nativeLisp(parent)))
+    const reference = execution.parent
+    // Newer DSH carries the enclosing execution's environment alongside its token.
+    const structured = typeof reference === 'object' && reference !== null
+    const token = structured && 'token' in reference ? reference.token : reference
+    if (typeof token !== 'symbol') return false
+    const parent = this.#nativePrograms.get(token)
+    if (!parent || parent.agent !== execution.agent) return false
+    if (structured && (!('environment' in reference) || reference.environment !== parent.environment)) return false
+    return this.unownedNative(parent) ||
+      (this.bound(parent)?.nativeUnowned === true && this.nativeLisp(parent))
   }
   unownedNative(execution: Execution): boolean {
     const state = this.bound(execution),

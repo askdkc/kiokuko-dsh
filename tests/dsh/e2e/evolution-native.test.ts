@@ -1,3 +1,4 @@
+import { sessionServiceModules, createFixtureSession } from '../helpers/session-modules.mjs'
 import { answerFixtureScope } from '../helpers/intake-fixture.js'
 import { answerTaskStartup } from '../helpers/task-startup-fixture.js'
 import { intentFixtureDecisions } from '../helpers/intent-decision-fixture.js'
@@ -27,7 +28,7 @@ test('native result DTOs survive text-only logs without automatic episode extrac
   const ctx=new cordis.Context(),fibers:any[]=[]
   let adapter:ReturnType<typeof createDshHostAdapter>|undefined,composition:Awaited<ReturnType<typeof mountDshComposition>>|undefined,disposeTool:(()=>void)|undefined
   try {
-    for(const [plugin,config] of [[llm.default??llm],[session.default??session],[projection.default??projection],[systemPrompt.default??systemPrompt,{persona:''}],[tools.default??tools],[agents.default??agents],[skills.default??skills],[loop.default??loop,{agents:[]}]]) {
+    for(const [plugin,config] of [[llm.default??llm],...(await sessionServiceModules(session)).map(module => [module.default]),[projection.default??projection],[systemPrompt.default??systemPrompt,{persona:''}],[tools.default??tools],[agents.default??agents],[skills.default??skills],[loop.default??loop,{agents:[]}]]) {
       if (plugin === (tools.default ?? tools)) { await mountNativeTools(ctx, tools, packageRoot!, fibers); continue }
       const fiber=ctx.plugin(plugin,config);fibers.push(fiber);await fiber
     }
@@ -67,7 +68,7 @@ test('native result DTOs survive text-only logs without automatic episode extrac
     const proofs=await adapter.host.runtime!.withDatabase(db=>db.prepare('SELECT observation_json FROM dsh_evolution_observations ORDER BY call_seq').all<{observation_json:string}>().map(row=>JSON.parse(row.observation_json)))
     const persistence = await import(pathToFileURL(packageRoot ? join(packageRoot, '@deepseek-ai/dsh-session-persistence/lib/index.js') : join(sourceRoot!, 'packages/session/session-persistence/lib/index.js')).href)
     assert.doesNotThrow(() => persistence.validateStoredEvents(agent.session.header, structuredClone(events)), 'the native cold reader must accept every event written by Kiokuko')
-    const reopened = session.Session.fromRestore(agent.session.id, structuredClone(events), structuredClone(agent.session.header), 0, 'detached')
+    const reopened = await createFixtureSession(session, agent.session.id, structuredClone(events), structuredClone(agent.session.header), 0, 'detached')
     assert.deepEqual(reopened.snapshotEvents().slice(0,events.length), events)
     // Exercise DSH's actual disk writer and a fresh backend reader. A repair
     // script or an in-memory Session alone cannot prove normal chat reopen.
@@ -91,7 +92,7 @@ test('native result DTOs survive text-only logs without automatic episode extrac
       try {
         const restored = await handle.read()
         assert.deepEqual(restored.events, events, 'normal history reopen needs no repair command')
-        const loaded = session.Session.fromRestore(handle.id, restored.events, handle.header, handle.inheritedEventCount, restored.eventState)
+        const loaded = await createFixtureSession(session, handle.id, restored.events, handle.header, handle.inheritedEventCount, restored.eventState)
         assert.deepEqual(loaded.snapshotEvents().slice(0, events.length), events)
       } finally { await handle.close() }
     } finally { await readerFiber.dispose() }

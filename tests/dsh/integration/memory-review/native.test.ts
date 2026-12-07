@@ -1,3 +1,4 @@
+import { sessionServiceModules } from '../../helpers/session-modules.mjs'
 import { answerTaskStartup } from '../../helpers/task-startup-fixture.js'
 import { mountNativeExecutor } from '../../helpers/native-tools.js'
 import test from 'node:test'
@@ -22,7 +23,7 @@ for(const intakeMode of ['on-demand','eager','legacy-owner'] as const)test(`${in
   let releaseLegacyOwner:(()=>void)|undefined
   let adapter:ReturnType<typeof createDshHostAdapter>|undefined,composition:Awaited<ReturnType<typeof mountDshComposition>>|undefined
   try{
-    for(const plugin of [llm,session,projection,systemPrompt,tools,agents,skills,commands])fibers.push(await ctx.plugin(plugin.default,plugin===systemPrompt?{persona:''}:undefined))
+    for(const plugin of [llm,...await sessionServiceModules(session),projection,systemPrompt,tools,agents,skills,commands])fibers.push(await ctx.plugin(plugin.default,plugin===systemPrompt?{persona:''}:undefined))
     await mountNativeExecutor(ctx, process.env.KIOKUKO_DSH_PACKAGE_ROOT!, fibers)
     fibers.push(await ctx.plugin(loop.default,{agents:[]}))
     fibers.push(await ctx.plugin({name:'review-questions',apply(context:any){return context.provide('userQuestions',{async ask(request:any){

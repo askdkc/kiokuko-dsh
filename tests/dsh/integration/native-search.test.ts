@@ -1,3 +1,4 @@
+import { createFixtureSession } from '../helpers/session-modules.mjs'
 import { mountNativeTools, executeNativeTool } from '../helpers/native-tools.js'
 import assert from 'node:assert/strict'
 import { existsSync } from 'node:fs'
@@ -78,7 +79,7 @@ async function createHarness(options: { readonly grepMaxMatches?: number } = {})
   const nativeDefinition = toolsService.get('grep')
   const releaseSearchHook = mountNativeSearch(ctx as any)
   const sessionId = session.SessionId('native-search-session')
-  const nativeSession = session.Session.create(sessionId, [], {
+  const nativeSession = await createFixtureSession(session, sessionId, [], {
     version: 4, id: sessionId, createdAt: Date.now(), cwd: root, isSeeded: false,
   } as any)
   const agent: any = { id: 'native-search-agent', session: nativeSession }

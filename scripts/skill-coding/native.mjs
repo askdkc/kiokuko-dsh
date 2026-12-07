@@ -1,3 +1,4 @@
+import { sessionServiceModules } from '../../tests/dsh/helpers/session-modules.mjs'
 import { mountNativeTools } from '../../tests/dsh/helpers/native-tools.ts'
 import { selectedDshRuntime } from '../dsh-fixture-identity.mjs';
 import { resolve, join } from 'node:path';
@@ -10,7 +11,7 @@ export async function nativeSession({ model, prompt, tools, budget, adapterOverr
     const [cordis, llm, session, projection, system, registry, toolPlugin, loop, provider] = await Promise.all(['cordis', 'dsh-llm', 'dsh-session', 'dsh-session-projection', 'dsh-system-prompt', 'dsh-agent', 'dsh-tools', 'dsh-agent-loop', 'dsh-llm-pi-ai'].map(load));
     const ctx = new cordis.Context();
     try {
-        for (const plugin of [llm, session, projection, system, registry, toolPlugin])
+        for (const plugin of [llm, ...await sessionServiceModules(session, selected.packageRoot), projection, system, registry, toolPlugin])
             if (plugin === toolPlugin) await mountNativeTools(ctx, toolPlugin, selected.packageRoot, []);
             else await ctx.plugin(plugin.default, plugin === system ? { persona: '' } : undefined);
         await ctx.plugin(loop.default, { agents: [], maxParallelToolCalls: 1 });

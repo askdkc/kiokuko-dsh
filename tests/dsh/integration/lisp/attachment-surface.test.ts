@@ -1,3 +1,4 @@
+import { createFixtureSession } from '../../helpers/session-modules.mjs'
 import { mountNativeTools, executeNativeTool } from '../../helpers/native-tools.js'
 import assert from 'node:assert/strict'
 import test from 'node:test'
@@ -26,7 +27,7 @@ test('uploaded binary reaches protected Lisp through the native attachment servi
   migrateDatabase(db)
   const runtime = { withDatabase: async (fn: (db: NodeSqliteAdapter) => unknown) => fn(db) } as unknown as DshRuntime
   const ctx = new cordis.Context(), fibers: any[] = [], commands = new Map<string, any>()
-  const session = sessionModule.Session.create('attachment-session', [], { version: 4, id: 'attachment-session', createdAt: Date.now(), isSeeded: false, cwd: workspace })
+  const session = await createFixtureSession(sessionModule, 'attachment-session', [], { version: 4, id: 'attachment-session', createdAt: Date.now(), isSeeded: false, cwd: workspace })
   const agent: any = { id: 'attachment-agent', session }
   let surface: Awaited<ReturnType<typeof mountLispSurface>> | undefined, local: any
   try {

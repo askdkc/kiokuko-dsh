@@ -1,3 +1,4 @@
+import { sessionServiceModules } from '../helpers/session-modules.mjs'
 import { answerTaskStartup } from '../helpers/task-startup-fixture.js'
 import { mountNativeExecutor } from '../helpers/native-tools.js'
 import test from 'node:test'
@@ -32,7 +33,7 @@ for (const mode of ['core', 'full'] as const) test(`native ${mode}: conversation
   const requests:any[]=[];const errors:unknown[]=[]
   try {
     await mkdir(join(root,'.git')) // Keep workspace identity independent of parent directories.
-    for(const plugin of [llm,session,projection,prompt,tools,agents,skills,commands])fibers.push(await ctx.plugin(plugin.default,plugin===prompt?{persona:''}:undefined))
+    for(const plugin of [llm,...await sessionServiceModules(session),projection,prompt,tools,agents,skills,commands])fibers.push(await ctx.plugin(plugin.default,plugin===prompt?{persona:''}:undefined))
     const routes = new Map<string, (request: Request) => Promise<Response>>()
     fibers.push(await ctx.plugin({ name: 'memory-web-connection', apply(c:any) {
       return c.provide('connection', { fetch: { register(route:any) {

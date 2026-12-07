@@ -42,7 +42,7 @@ export const DiagnosticEvent = z.object({ kind: z.enum(['reference','extraction'
   assessmentInputDigest:digest.optional(),assessmentOutputDigest:digest.optional(),
   judge:z.object({state:z.enum(['available','unavailable']),inputDigest:digest.optional(),outputDigest:digest.optional(),binaryHash:digest.optional(),
     version:z.literal('kiokuko-fd-v1'),complete:z.boolean().optional(),status:z.enum(['entailed','refuted','undetermined','inconsistent','resource_limit']).optional(),
-    unavailableReason:z.enum(['unsupported_platform','artifact_unavailable','artifact_mismatch','invalid_input','cancelled','timeout','process_failed','output_limit','malformed_response']).optional()}).strict().optional(),
+    unavailableReason:z.enum(['unsupported_platform','artifact_unavailable','artifact_mismatch','invalid_input','cancelled','timeout','process_failed','output_limit','malformed_response','cleanup_failed']).optional()}).strict().optional(),
   selected: revision.optional(), abstained: revision.optional(), measured: revision.optional(),
   choice: z.object({ questionRef:digest,choiceRef:digest,topProbability:z.number().finite().min(0).max(1),runnerUpProbability:z.number().finite().min(0).max(1),
     semantic: z.object({ criterion:z.enum(['action','reference','constraints','latest-answer']), verdict:z.enum(['supported','contradicted','insufficient']) }).strict().optional(),

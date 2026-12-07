@@ -6,5 +6,5 @@ Japanese, English, Simplified Chinese, Korean, technical identifiers, stale
 vectors, scope boundaries, and query-cache privacy.
 
 Run the deterministic suite with `npm run test:evaluation`. Run the installed
-model probe with `node scripts/run-local-embedding-smoke.mjs --offline` when a
+model probe with `npm run test:ci:embedding -- --model-dir <directory>` when a
 verified local model directory is available.
