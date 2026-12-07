@@ -25,13 +25,13 @@ test('legacy compatibility overlay restores one stock factory and removes its Ki
   assert.equal(rows.some((r:any)=>r.insert),false,'Overlay must not duplicate bundle entries')
 })
 
-async function fixture(productionPlugin = false, maxSteps?: number, nativeTools = productionPlugin, modelDefaults: { defaultMaxTokens?: number } = {}) {
+async function fixture(productionPlugin = false, maxSteps?: number, nativeTools = productionPlugin, modelDefaults: { defaultMaxTokens?: number, context?: { contextWindow: number } } = {}) {
   const ctx = new Context(), requests: unknown[] = []
   for (const plugin of [Llm, ...sessionPlugins, Projections, Agents]) await ctx.plugin(plugin)
   if (nativeTools) for (const plugin of [SystemPrompt, Tools]) await ctx.plugin(plugin)
   if (nativeTools) await ctx.plugin(NativeExecutor)
   ctx.llm.registerAdapter(['harness-fixture'], new class extends LlmAdapter {
-    override async resolveModel(provider: string, model: string) { return { provider, id: model, name: model, ...modelDefaults, context: { contextWindow: 32768 } } }
+    override async resolveModel(provider: string, model: string) { return { provider, id: model, name: model, context: { contextWindow: 32768 }, ...modelDefaults } }
     async *stream(options: any) {
       requests.push(options)
       yield { type: 'block-start' as const, index: 0, blockType: 'text' as const }
@@ -991,6 +991,25 @@ test('same-tick disposal rejects new input and never calls provider',async()=>{
     assert.equal(agent.inbox.nextTurn.length,0)
     assert.equal(agent.session.snapshotEvents().filter(e=>e.type==='turn/end').at(-1)?.data.reason.kind,'aborted')
   } finally {await f.close()}
+})
+
+test('generated model defaults preserve input headroom across the three-quarter threshold', async () => {
+  for (const base of [8_192, 32_768, 131_072, 262_144]) {
+    for (const remainder of [0, 1, 2, 3]) {
+      const window = base + remainder
+      const lastSafeDefault = Math.floor(3 * window / 4)
+      for (const cap of [lastSafeDefault - 1, lastSafeDefault, lastSafeDefault + 1, window]) {
+        const f = await fixture(true, undefined, true, { defaultMaxTokens: cap, context: { contextWindow: window } })
+        try {
+          const { agent } = await f.ctx.agents.create({ sessionId: SessionId(`budget-${window}-${cap}`) })
+          agent.followup(stopRaceMessage('Hello'))
+          await agent.whenIdle()
+          const expected = cap <= lastSafeDefault ? cap : Math.min(32_768, Math.floor(window / 4))
+          assert.equal(agent.session.requestHeader()?.config.maxTokens, expected, `window=${window} cap=${cap}`)
+        } finally { await f.close() }
+      }
+    }
+  }
 })
 
 test('retains a default leaving exactly 25% input and honors explicit output limits', async () => {

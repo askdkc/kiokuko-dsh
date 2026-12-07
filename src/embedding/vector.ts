@@ -28,8 +28,7 @@ function validateFiniteVector(vector: Float32Array, expectedDimensions?: number)
 }
 
 export function normalizeVector(input: Float32Array | readonly number[], expectedDimensions?: number): Float32Array {
-  const vector = input instanceof Float32Array ? new Float32Array(input) : new Float32Array(input);
-  return validateFiniteVector(vector, expectedDimensions);
+  return validateFiniteVector(new Float32Array(input), expectedDimensions);
 }
 
 export function encodeVector(input: Float32Array | readonly number[], expectedDimensions?: number): Uint8Array {
@@ -72,19 +71,23 @@ export function hashVector(input: Float32Array | readonly number[]): string {
 
 export function cosineDistance(left: Float32Array, right: Float32Array): number {
   if (left.length !== right.length) invalid('Vectors must have matching dimensions');
-  const first = validateFiniteVector(left);
-  const second = validateFiniteVector(right, first.length);
+  dimensionsValue(left.length);
   let dot = 0;
   let leftNorm = 0;
   let rightNorm = 0;
-  for (let index = 0; index < first.length; index += 1) {
-    const leftValue = first[index]!;
-    const rightValue = second[index]!;
+  for (let index = 0; index < left.length; index += 1) {
+    const leftValue = left[index]!;
+    const rightValue = right[index]!;
     dot += leftValue * rightValue;
     leftNorm += leftValue * leftValue;
     rightNorm += rightValue * rightValue;
   }
   const similarity = dot / Math.sqrt(leftNorm * rightNorm);
-  if (!Number.isFinite(similarity)) invalid('Vector cosine distance is invalid');
+  if (!Number.isFinite(similarity)) {
+    // Diagnose invalid operands in the same order as the public validation API.
+    validateFiniteVector(left);
+    validateFiniteVector(right);
+    invalid('Vector cosine distance is invalid');
+  }
   return Math.min(2, Math.max(0, 1 - similarity));
 }
