@@ -187,3 +187,29 @@ for (const unsafe of ['file-link', 'shard-link', 'file-mode', 'shard-mode'] as c
     await assert.rejects(f.read(), code('unsafe_path'))
   } finally { await f.dispose() }
 })
+
+for (const compressed of [false, true]) test(`private request delta reconstructs prefix, middle and suffix (gzip=${compressed})`, async () => {
+  const f = await fixture(Buffer.from('first NEW last'))
+  try {
+    const base = Buffer.from('first older request last')
+    const digest = createHash('sha256').update(base).digest()
+    const hex = digest.toString('hex')
+    const shard = join(f.dir, 'blobs', hex.slice(0, 2))
+    await mkdir(shard, { recursive: true, mode: 0o700 })
+    const baseFile = join(shard, hex + (compressed ? '.gz' : ''))
+    await writeFile(baseFile, compressed ? gzipSync(base) : base, { mode: 0o600 })
+    const header = Buffer.alloc(41)
+    digest.copy(header)
+    header.writeUInt32BE(6, 32)
+    header.writeUInt32BE(5, 36)
+    header[40] = Number(compressed)
+    const middle = compressed ? gzipSync('NEW') : Buffer.from('NEW')
+    await writeFile(f.raw + '.delta', Buffer.concat([header, middle]), { mode: 0o600 })
+    assert.deepEqual(await f.read(), f.body)
+    await chmod(baseFile, 0o644)
+    await assert.rejects(f.read(), code('unsafe_path'))
+    await chmod(baseFile, 0o600)
+    await writeFile(baseFile, compressed ? gzipSync('first other request last') : 'first other request last')
+    await assert.rejects(f.read(), code('blob_mismatch'))
+  } finally { await f.dispose() }
+})
