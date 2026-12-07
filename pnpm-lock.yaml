@@ -25,7 +25,7 @@ importers:
         version: 2.1.2
       agenticreplay:
         specifier: latest
-        version: 0.1.22
+        version: 0.1.34
       jose:
         specifier: 6.2.18
         version: 6.2.18
@@ -1009,8 +1009,8 @@ packages:
     resolution: {integrity: sha512-TQf59BsZnytt8GdJKLPfUZ54g/iaUL2OWDSFCCvMOhsHduDQxO8xC4PNeyIkVcA5KwL2phPSv0douC0fgWzmnA==}
     engines: {node: '>= 20'}
 
-  agenticreplay@0.1.22:
-    resolution: {integrity: sha512-EJI1RYzZPAUdE3HMDp3dqn2W5Fq7dnPiSA7p9Ye6aQGYUHIUs/ryt4f10m/pjv3A98+n3djvTt9dAcANFgtRUQ==}
+  agenticreplay@0.1.34:
+    resolution: {integrity: sha512-vWvk0CFumfA9CJOU2GFexWrvonQYe6lTds1cEkxDzZ1PVd3J3dOpXvUV7w6+r8yGCIu5dUMqewqZbIkrSTthbw==}
     engines: {node: '>=24.0.0'}
     hasBin: true
     bundledDependencies:
@@ -2312,7 +2312,7 @@ snapshots:
 
   agent-base@9.0.0: {}
 
-  agenticreplay@0.1.22: {}
+  agenticreplay@0.1.34: {}
 
   ansi-regex@5.0.1:
     optional: true
