@@ -25,13 +25,13 @@ test('legacy compatibility overlay restores one stock factory and removes its Ki
   assert.equal(rows.some((r:any)=>r.insert),false,'Overlay must not duplicate bundle entries')
 })
 
-async function fixture(productionPlugin = false, maxSteps?: number, nativeTools = productionPlugin) {
+async function fixture(productionPlugin = false, maxSteps?: number, nativeTools = productionPlugin, modelDefaults: { defaultMaxTokens?: number } = {}) {
   const ctx = new Context(), requests: unknown[] = []
   for (const plugin of [Llm, ...sessionPlugins, Projections, Agents]) await ctx.plugin(plugin)
   if (nativeTools) for (const plugin of [SystemPrompt, Tools]) await ctx.plugin(plugin)
   if (nativeTools) await ctx.plugin(NativeExecutor)
   ctx.llm.registerAdapter(['harness-fixture'], new class extends LlmAdapter {
-    override async resolveModel(provider: string, model: string) { return { provider, id: model, name: model, context: { contextWindow: 32768 } } }
+    override async resolveModel(provider: string, model: string) { return { provider, id: model, name: model, ...modelDefaults, context: { contextWindow: 32768 } } }
     async *stream(options: any) {
       requests.push(options)
       yield { type: 'block-start' as const, index: 0, blockType: 'text' as const }
@@ -993,7 +993,22 @@ test('same-tick disposal rejects new input and never calls provider',async()=>{
   } finally {await f.close()}
 })
 
-for (const resume of [false, true]) test(`full-window output default permits automatic pressure compaction (legacy history: ${resume})`, async () => {
+test('retains a default leaving exactly 25% input and honors explicit output limits', async () => {
+  const f = await fixture(true, undefined, true, { defaultMaxTokens: 24_576 })
+  try {
+    for (const maxTokens of [undefined, 32_767]) {
+      const { agent } = await f.ctx.agents.create({
+        sessionId: SessionId(`output-limit-${maxTokens ?? 'default'}`),
+        agentOptions: maxTokens === undefined ? {} : { maxTokens },
+      })
+      agent.followup(stopRaceMessage('Hello'))
+      await agent.whenIdle()
+      assert.equal(agent.session.requestHeader()?.config.maxTokens, maxTokens ?? 24_576)
+    }
+  } finally { await f.close() }
+})
+
+for (const defaultMaxTokens of [96_001, 128_000]) for (const resume of [false, true]) test(`output default ${defaultMaxTokens} permits automatic pressure compaction (legacy history: ${resume})`, async () => {
   const f = await fixture(true)
   const { default: TokenMeter } = await import('@deepseek-ai/dsh-token-meter')
   const compactionPackage = '@deepseek-ai/dsh-compaction-basic'
@@ -1004,7 +1019,7 @@ for (const resume of [false, true]) test(`full-window output default permits aut
     const requests: string[] = []
     f.ctx.llm.registerAdapter(['ink2mini'], new class extends LlmAdapter {
       override async resolveModel(provider: string, model: string) {
-        return { provider, id: model, name: model, context: { contextWindow: 128000 }, defaultMaxTokens: 128000 }
+        return { provider, id: model, name: model, context: { contextWindow: 128000 }, defaultMaxTokens }
       }
       async *stream(options: any) {
         requests.push(options.purpose === 'compaction' ? 'summary' : 'conversation')
@@ -1021,13 +1036,14 @@ for (const resume of [false, true]) test(`full-window output default permits aut
     }
     if (resume) {
       const seed = handle.agent.session.snapshotEvents().map(event => event.type === 'request/header'
-        ? { ...event, data: { ...event.data, header: { ...event.data.header, config: { ...event.data.header.config, maxTokens: 128000 }, adapterDefaults: { maxTokens: true as const } } } } : event)
+        ? { ...event, data: { ...event.data, header: { ...event.data.header, config: { ...event.data.header.config, maxTokens: defaultMaxTokens }, adapterDefaults: { maxTokens: true as const } } } } : event)
       await handle.dispose()
       handle = await f.ctx.agents.create({ ...options, seed })
     }
     const { agent } = handle
     agent.followup(stopRaceMessage('Continue the research.'))
     await agent.whenIdle()
+    assert.equal(agent.session.requestHeader()?.config.maxTokens, 32_000)
     assert.deepEqual(requests, ['conversation', 'conversation', 'summary', 'conversation'])
     assert.ok(agent.session.deriveMessages().some(m => m.role === 'user' && String(m.source.kind) === 'compact-checkpoint'))
     assert.match(JSON.stringify(agent.session.deriveMessages().at(-2)), /Continue the research/)

@@ -33,10 +33,10 @@ export interface HarnessOptions extends AgentOptions {
 type ModelStepResult = 'continue' | 'completed' | 'max-tokens' | { partialAnswer: string }
 const MAX_OUTPUT_CONTINUATIONS = 3
 
-// A full-window output default leaves the native compactor no input budget.
-// Reserve at most a quarter of the window for the next generated response.
+// When the default leaves less than a quarter of the window for input,
+// limit the output reservation so the native compactor has room to work.
 function boundedOutputDefault(cap: number | undefined, window: number | undefined): number | undefined {
-  if (cap === undefined || !window || cap < window) return undefined
+  if (cap === undefined || !window || window - cap >= window / 4) return undefined
   return Math.max(1, Math.min(32_768, Math.floor(window / 4)))
 }
 
