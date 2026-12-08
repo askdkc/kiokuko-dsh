@@ -184,3 +184,15 @@ test('OpenCode context-limit rejection carries the code DSH uses for compaction'
     }
   }
 })
+
+for (const statusCode of [400, 413]) test(`HTTP ${statusCode} detects a context limit beyond the displayed reason`, async () => {
+  const prefix = 'Provider diagnostic. '.repeat(20)
+  const message = prefix + "Your request resulted in more tokens than this model's maximum context length allows."
+  const result = await reject(Object.assign(new Error('AI_APICallError'), {
+    statusCode,
+    responseBody: JSON.stringify({ error: { message } }),
+  }))
+  assert.ok(result.error instanceof LlmError)
+  assert.equal(result.error.failure.code, 'CONTEXT_WINDOW_EXCEEDED')
+  assert.equal(result.error.message, `OpenCode request failed: HTTP ${statusCode}: ${prefix.slice(0, 300)}`)
+})

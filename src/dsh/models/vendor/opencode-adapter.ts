@@ -13,7 +13,8 @@ import { parseTree, type Node as JsonNode, type ParseError } from 'jsonc-parser'
 import { record, mergeMetadata } from './opencode-replay.js'
 import { scrubAgenticReplayText } from '../../agenticreplay-security.js'
 
-const MAX_REJECTION_REASON_CHARS = 300
+const MAX_REJECTION_DISPLAY_CHARS = 300
+const MAX_REJECTION_CLASSIFICATION_CHARS = 16_384
 
 /** Keep the provider's own explanation for a rejected request without copying
  * a raw body: bounded, single-line and credential-redacted. */
@@ -27,7 +28,7 @@ function rejectionReasonText(value: Record<string, unknown> | undefined): string
     : typeof data?.detail === 'string' && data.detail.trim() !== '' ? data.detail : body
   if (typeof raw !== 'string') return undefined
   const text = scrubAgenticReplayText(raw).replace(/[\p{Cc}\p{Cf}]/gu, ' ').replace(/\s+/gu, ' ').trim()
-  return text === '' ? undefined : text.slice(0, MAX_REJECTION_REASON_CHARS)
+  return text === '' ? undefined : text.slice(0, MAX_REJECTION_CLASSIFICATION_CHARS)
 }
 
 /** Exact decimal normalization: no floating-point rounding, including huge exponents. */
@@ -214,7 +215,8 @@ export class OpenCodeAdapter extends LlmAdapter {
       const code = (status === 400 || status === 413) && rejection && isContextWindowExceededError(rejection)
         ? CONTEXT_WINDOW_EXCEEDED_CODE
         : status === 401 || status === 403 ? 'AUTH' : status === 429 ? 'RATE_LIMIT' : status && status >= 500 ? 'SERVER' : status ? 'PROVIDER_ERROR' : 'TRANSPORT'
-      throw llmError(`OpenCode request failed${status ? `: HTTP ${status}` : ''}${rejection ? `: ${rejection}` : ''}`, code, { ...(status !== undefined ? {status} : {}), ...(retry !== undefined && retry > 0 ? { providerRetryAfterMs: retry } : {}), ...(typeof requestId === 'string' && requestId.trim() ? { requestId: requestId as NonNullable<NonNullable<ConstructorParameters<typeof LlmError>[2]>['requestId']> } : {}) })
+      const displayReason = rejection?.slice(0, MAX_REJECTION_DISPLAY_CHARS)
+      throw llmError(`OpenCode request failed${status ? `: HTTP ${status}` : ''}${displayReason ? `: ${displayReason}` : ''}`, code, { ...(status !== undefined ? {status} : {}), ...(retry !== undefined && retry > 0 ? { providerRetryAfterMs: retry } : {}), ...(typeof requestId === 'string' && requestId.trim() ? { requestId: requestId as NonNullable<NonNullable<ConstructorParameters<typeof LlmError>[2]>['requestId']> } : {}) })
     } finally { clearTimeout(timer); abort.abort(); if (reader) { void reader.cancel().catch(() => undefined); reader.releaseLock() } }
   }
 }
