@@ -99,17 +99,26 @@ function detachedSelection(value:{provider?:unknown;model?:unknown;reasoningEffo
 }
 /** Durable model-selection facade for the replacement harness. */
 class KiokukoHarnessModel {
+  private through: Session['seq'] | undefined
+  private used: ModelSelection | undefined
+  private pending: ModelSelection | undefined
   constructor(private readonly session:Session,private readonly options:AgentOptions) {}
   private recorded():ModelSelection|undefined {
-    let used:ModelSelection|undefined,pending:ModelSelection|undefined
-    for(const event of this.session.snapshotEvents() as readonly {type:string;data:any}[]) {
-      if(event.type==='model/selection')pending=detachedSelection(event.data)
-      else if(event.type==='request/header') {
-        used=detachedSelection({...event.data?.header?.config,...(event.data?.header?.adapterDefaults?.reasoningEffort===true?{reasoningEffort:undefined}:{})})
-        if(used&&sameSelection(pending,used))pending=undefined
+    const end = this.session.seq
+    if (this.through !== end) {
+      let { used, pending } = this
+      for (const event of this.session.snapshotEvents(this.through, end) as readonly {type:string;data:any}[]) {
+        if (event.type === 'model/selection') pending = detachedSelection(event.data)
+        else if (event.type === 'request/header') {
+          used = detachedSelection({...event.data?.header?.config,...(event.data?.header?.adapterDefaults?.reasoningEffort===true?{reasoningEffort:undefined}:{})})
+          if (used && sameSelection(pending, used)) pending = undefined
+        }
       }
+      this.used = used
+      this.pending = pending
+      this.through = end
     }
-    return pending??used
+    return this.pending ?? this.used
   }
   current():Readonly<ModelSelection>|undefined {
     const selection=this.recorded()??detachedSelection(this.options)

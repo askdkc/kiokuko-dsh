@@ -105,20 +105,22 @@ export function createCiPlan(contract, request, identity) {
       if (plan.partition === 'unit-evaluations') selectors.push(select('semantic'));
       add(`main-${plan.partition}`, 'linux-x64', selectors, plan.partition === 'consumers');
     }
-    for (const key of Object.keys(ciPlatforms)) {
-      for (const plan of partitionPlans(contract, 'lisp', ciPlatforms[key].platform)) {
-        add(`lisp-${key}-${plan.partition}`, key, [select('lisp', plan.partition)]);
-      }
+    for (const plan of partitionPlans(contract, 'lisp', 'linux')) {
+      add(`lisp-linux-x64-${plan.partition}`, 'linux-x64', [select('lisp', plan.partition)]);
     }
-    add('runtime-darwin-arm64', 'darwin-arm64', [select('ci-main', 'consumers'), select('semantic')]);
+    // Request one hosted macOS verification runner. Keep both native shards
+    // and the complete consumer, distribution, and semantic checks on it.
+    const macLisp = partitionPlans(contract, 'lisp', 'darwin').map(plan => select('lisp', plan.partition));
+    add('runtime-darwin-arm64', 'darwin-arm64', [...macLisp, select('ci-main', 'consumers'), select('semantic')]);
     add('browser', 'linux-x64', [select('browser')]);
   } else if (chosen.mode === 'representative') {
-    add(`core-${baseline}`, baseline, [select('ci-main', 'unit-evaluations'), select('ci-main', 'integration')]);
+    for (const partition of ['unit-evaluations', 'integration']) {
+      add(`core-${baseline}-${partition}`, baseline, [select('ci-main', partition)]);
+    }
     addLispNative(baseline);
     add(`consumer-${baseline}`, baseline, [select('ci-main', 'consumers')]);
     for (const key of chosen.platforms.filter(key => key !== baseline)) {
-      add(`host-${key}`, key, [select('semantic'), select('ci-main', 'consumers')]);
-      addLispNative(key);
+      add(`host-${key}`, key, [select('semantic'), select('ci-main', 'consumers'), select('lisp', 'native-1'), select('lisp', 'native-2')]);
     }
     if (chosen.browser) add('browser', 'linux-x64', [select('browser')]);
   }
@@ -134,6 +136,9 @@ export function createCiPlan(contract, request, identity) {
     lane.pnpm = checks.some(check => check.requires?.includes('pnpm')) || lane.browser;
     lane.timeout = chosen.mode === 'representative' && (lane.id.startsWith('core-') || lane.id.startsWith('host-')) ? 40
       : lane.selectors.some(selector => selector.profile === 'lisp' && selector.partition?.startsWith('native-')) ? 25 : 20;
+    // The combined macOS verification job inherits the former lanes' execution budgets.
+    if (lane.platform === 'darwin' && lane.selectors.some(s => s.profile === 'semantic')
+      && lane.selectors.some(s => s.profile === 'lisp')) lane.timeout = chosen.mode === 'full' ? 110 : 90;
     // Keep the existing setup allowance; sharing removes work, not test budgets.
     if (lane.fixture) lane.timeout += 30;
   }
