@@ -168,3 +168,15 @@ test('a provider rejection reason never echoes credential material', async () =>
   assert.match(result.error.message,/bad api key/u)
   assert.doesNotMatch(result.error.message,/sk-live-abcdef1234567890|abc\.def\.ghi/u)
 })
+
+test('OpenCode context-limit rejection carries the code DSH uses for compaction', async () => {
+  const message = "Your request resulted in more tokens than this model's maximum context length allows. Please reduce the length of the messages or run compaction."
+  const result = await reject(Object.assign(new Error('AI_APICallError'), {
+    statusCode: 400,
+    responseBody: JSON.stringify({ error: { message } }),
+  }))
+  assert.ok(result.error instanceof LlmError)
+  assert.equal(result.error.failure.code, 'CONTEXT_WINDOW_EXCEEDED')
+  assert.equal(result.error.failure.status, 400)
+  assert.equal(result.error.message, `OpenCode request failed: HTTP 400: ${message}`)
+})
