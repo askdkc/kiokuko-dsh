@@ -9,7 +9,7 @@ const SQLITE_CONSTRAINT_PRIMARYKEY = 1555;
 const SQLITE_CONSTRAINT_UNIQUE = 2067;
 const SQLITE_OPERATIONAL_CODES = new Set([SQLITE_BUSY, SQLITE_LOCKED, 8, 10, 13, 14]);
 
-function sqliteErrorCode(error: unknown): number | undefined {
+export function sqliteErrorCode(error: unknown): number | undefined {
   if (!(error instanceof Error)) return undefined;
   const sqliteError = error as Error & { code?: unknown; errcode?: unknown };
   if (

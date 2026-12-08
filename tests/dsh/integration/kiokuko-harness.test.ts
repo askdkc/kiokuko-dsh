@@ -189,6 +189,25 @@ test('harness captures its durable model selection for pre-step and the matching
   } finally {await handle?.dispose();await f.close()}
 })
 
+test('durable model choices survive intervening requests and repeated reads', async () => {
+  const f = await fixture(true)
+  try {
+    const route = (model: string) => ({ provider: 'harness-fixture', model })
+    for (const selected of ['a', 'b']) {
+      for (const requested of ['a', 'b']) {
+        const { agent } = await f.ctx.agents.create({ sessionId: SessionId(`model-selection-${selected}-${requested}`) })
+        agent.model.select(route(selected))
+        agent.session.append('request/header', { header: { config: route(requested) }, reason: 'change' })
+        assert.deepEqual(agent.model.current(), route(selected))
+        agent.session.append('request/header', { header: { config: route(selected) }, reason: 'change' })
+        agent.session.append('request/header', { header: { config: route(requested) }, reason: 'change' })
+        assert.deepEqual(agent.model.current(), route(requested))
+        assert.deepEqual(agent.model.current(), route(requested))
+      }
+    }
+  } finally { await f.close() }
+})
+
 test('context preparation failure parks retained input and only a new wake retries it',async()=>{
  const f=await fixture();let calls=0,fault=true,agent:any
  try{

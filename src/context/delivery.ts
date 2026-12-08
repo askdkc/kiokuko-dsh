@@ -1,3 +1,4 @@
+import { contextDatabaseError } from './database-error.js';
 import { validateRelationDelivery, readRelationDelivery, legacyRelationDelivery, type RelationDelivery } from '../memory/relation-delivery.js';
 import { DEFAULT_RELATION_CHARACTERS, DEFAULT_RELATION_EDGE_CAP } from '../memory/context-budget.js';
 import { deliveryForgotten } from '../memory/forgotten.js'
@@ -151,10 +152,6 @@ function conflict(): never {
   return fail('CONFLICT', CONFLICT_MESSAGE);
 }
 
-function databaseFailure(): never {
-  return fail('DATABASE_ERROR', DATABASE_MESSAGE);
-}
-
 function integrity(): never {
   return fail('INTEGRITY_ERROR', INTEGRITY_MESSAGE);
 }
@@ -167,45 +164,16 @@ function isKiokukoError(error: unknown): error is KiokukoError {
   return error instanceof KiokukoError;
 }
 
-interface NodeSqliteFailure extends Error {
-  readonly code?: unknown;
-  readonly errcode?: unknown;
-}
-
-const SQLITE_CONSTRAINT_PRIMARY_KEY = 1_555;
-const SQLITE_CONSTRAINT_UNIQUE = 2_067;
-const NO_UNIQUENESS_FAILURES = new Set<string>();
-const SQLITE_OPERATIONAL_PRIMARY_CODES = new Set([5, 6, 7, 8, 9, 10, 13, 14, 15, 22, 23]);
-const SQLITE_INTEGRITY_PRIMARY_CODES = new Set([11, 24, 26]);
 const DELIVERY_UNIQUENESS_FAILURES = new Set([
   'UNIQUE constraint failed: context_deliveries.delivery_id',
   'UNIQUE constraint failed: context_delivery_entries.delivery_id, context_delivery_entries.entry_id',
 ]);
 
-function nodeSqliteFailure(error: unknown): NodeSqliteFailure | null {
-  if (!(error instanceof Error)) return null;
-  const failure = error as NodeSqliteFailure;
-  if (
-    failure.code !== 'ERR_SQLITE_ERROR'
-    || typeof failure.errcode !== 'number'
-    || !Number.isSafeInteger(failure.errcode)
-    || failure.errcode < 0
-  ) return null;
-  return failure;
-}
-
-function normalizeDatabaseError(error: unknown, uniquenessFailures: ReadonlySet<string> = NO_UNIQUENESS_FAILURES): never {
-  if (isKiokukoError(error)) throw error;
-  const failure = nodeSqliteFailure(error);
-  if (failure === null) throw error;
-  if (
-    (failure.errcode === SQLITE_CONSTRAINT_PRIMARY_KEY || failure.errcode === SQLITE_CONSTRAINT_UNIQUE)
-    && uniquenessFailures.has(failure.message)
-  ) conflict();
-  const primaryResultCode = (failure.errcode as number) & 0xff;
-  if (SQLITE_INTEGRITY_PRIMARY_CODES.has(primaryResultCode)) integrity();
-  if (SQLITE_OPERATIONAL_PRIMARY_CODES.has(primaryResultCode)) databaseFailure();
-  throw error;
+function normalizeDatabaseError(error: unknown, uniquenessFailures?: ReadonlySet<string>): never {
+  const code = contextDatabaseError(error, uniquenessFailures);
+  if (code === 'CONFLICT') conflict();
+  if (code === 'INTEGRITY_ERROR') integrity();
+  return fail(code, DATABASE_MESSAGE);
 }
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {

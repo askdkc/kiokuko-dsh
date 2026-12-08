@@ -1,3 +1,4 @@
+/// <reference lib="es2024.collection" />
 import { createHash, randomUUID } from 'node:crypto'
 import { readAgenticReplayBlob } from './agenticreplay-blob.js'
 import { readAgenticReplayManifest, readAgenticReplayPage, resolveAgenticReplayEventsFile } from './agenticreplay-files.js'
@@ -97,15 +98,26 @@ export function projectReplayObservations(events: readonly Observed[], input: Om
   }
   const attempts: ReplayMemoryProposal['attempts'] = []
   const allCalls = events.filter(row => row.event.type === 'tool.call')
-  const calls = allCalls.filter(row => (input.nativeCalls ? input.nativeCalls.some(call=>call.callId===row.event.attrs?.callId&&call.sessionSeq===row.event.attrs?.nativeCallSeq) : row.event.attrs?.taskId === undefined || row.event.attrs.taskId === input.taskId))
+  const callsByAttempt = Map.groupBy(allCalls, row => row.event.attrs?.attemptId)
+  const evidence = events.filter(row => row.event.type === 'tool.result' || row.event.type === 'note')
+  const evidenceByAttempt = Map.groupBy(evidence, row => row.event.attrs?.attemptId)
+  const nativeById = input.nativeCalls && Map.groupBy(input.nativeCalls, call => call.callId)
+  const calls = allCalls.filter(({ event: { attrs } }) => nativeById
+    ? typeof attrs?.callId === 'string' && nativeById.get(attrs.callId)?.some(call => call.sessionSeq === attrs.nativeCallSeq)
+    : attrs?.taskId === undefined || attrs.taskId === input.taskId)
   for (const call of calls.slice(0, maxAttempts)) {
     const attrs = call.event.attrs ?? {}, attemptId = typeof attrs.attemptId === 'string' ? attrs.attemptId : undefined
     const limitations: string[] = ['tool outcome alone does not establish task success or causal effectiveness']
     const taskId = input.nativeCalls || attrs.taskId === input.taskId ? input.taskId : null
     if (taskId === null) limitations.push('unassigned: this session trace does not bind the call to the current task')
-    const results = events.filter(row => row.event.type === 'tool.result' && (attemptId !== undefined
-      ? row.event.attrs?.attemptId === attemptId && (row.event.causes?.length ? row.event.causes.includes(call.event.seq) : allCalls.filter(other => other.event.attrs?.attemptId === attemptId).length === 1)
-      : row.event.causes?.includes(call.event.seq)))
+    const candidates = attemptId === undefined ? evidence : evidenceByAttempt.get(attemptId) ?? []
+    const uniqueAttempt = callsByAttempt.get(attemptId)?.length === 1
+    // An explicit causal edge binds both results and denials. Without one,
+    // only an attempt ID unique across the entire trace can identify a call.
+    const matched = candidates.filter(({ event }) => event.causes?.length
+      ? event.causes.includes(call.event.seq)
+      : attemptId !== undefined && uniqueAttempt)
+    const results = matched.filter(row => row.event.type === 'tool.result')
     const result = results.length === 1 ? results[0] : undefined
     if (!result) limitations.push(results.length ? 'ambiguous matching results' : 'result missing')
     let args = call.payload
@@ -119,7 +131,7 @@ export function projectReplayObservations(events: readonly Observed[], input: Om
     const native = object(result?.event.attrs?.process_result)
     const exit = Number.isSafeInteger(native.exitCode) ? Number(native.exitCode) : undefined
     const signal = clean(native.signal, 80)
-    const decision = events.find(row => row.event.type === 'note' && (attemptId !== undefined ? row.event.attrs?.attemptId === attemptId && (allCalls.filter(other => other.event.attrs?.attemptId === attemptId).length === 1 || row.event.causes?.includes(call.event.seq)) : row.event.causes?.includes(call.event.seq)) && ['deny', 'denied', 'reject', 'blocked'].includes(String(row.event.attrs?.decision)))
+    const decision = matched.find(row => row.event.type === 'note' && ['deny', 'denied', 'reject', 'blocked'].includes(String(row.event.attrs?.decision)))
     const cancelled = native.aborted === true || native.cancelled === true || !!signal
     const failed = result?.event.attrs?.is_error === true || native.timedOut === true || (exit !== undefined && exit !== 0)
     const outcome = decision ? 'unknown' : cancelled ? 'cancelled' : failed ? 'failed' : exit === 0 ? 'succeeded' : 'unknown'

@@ -227,10 +227,17 @@ test('the actual aggregate CLI rejects missing jobs/reports, stale selection and
       writeFileSync(saved,bytes);rmSync(setupFolder,{recursive:true});
       const narrow=structuredClone(marker);narrow.bundleScope='representative';writeFileSync(path.join(folder,'selection.json'),JSON.stringify(narrow));assert.equal(run(success).status,1);writeFileSync(path.join(folder,'selection.json'),JSON.stringify(marker));
       // The saved-result status path reconstructs this exact selected lane.
-      const localCore=entries.find(e=>e.report.platform===process.platform&&e.report.architecture===process.arch&&!e.report.artifact);assert.ok(localCore);
-      const statusFolder=path.join(directory,'status');mkdirSync(statusFolder);const statusFile=path.join(statusFolder,'result.json');writeFileSync(statusFile,JSON.stringify(localCore.report));writeFileSync(path.join(statusFolder,'selection.json'),JSON.stringify(selection));
+      const localIndex = entries.findIndex(e => e.report.platform === process.platform && e.report.architecture === process.arch);
+      assert.ok(localIndex >= 0);
+      const localReport = structuredClone(entries[localIndex].report);
+      if (localReport.artifact) {
+        mkdirSync(path.join(repo, 'dist'));
+        localReport.artifact.path = path.join(evidence, String(localIndex), 'tested.tgz');
+        localReport.artifact.distDigest = digest(JSON.stringify([]));
+      }
+      const statusFolder=path.join(directory,'status');mkdirSync(statusFolder);const statusFile=path.join(statusFolder,'result.json');writeFileSync(statusFile,JSON.stringify(localReport));writeFileSync(path.join(statusFolder,'selection.json'),JSON.stringify(selection));
       const status=()=>spawnSync(process.execPath,[path.join(repo,'scripts/verify.mjs'),'--status',statusFile],{cwd:repo,env:process.env,encoding:'utf8'});
-      assert.equal(status().status,0,status().stderr);const badReport=structuredClone(localCore.report);badReport.selectionDigest='old';writeFileSync(statusFile,JSON.stringify(badReport));assert.equal(status().status,1);writeFileSync(statusFile,JSON.stringify(localCore.report));
+      assert.equal(status().status,0,status().stderr);const badReport=structuredClone(localReport);badReport.selectionDigest='old';writeFileSync(statusFile,JSON.stringify(badReport));assert.equal(status().status,1);writeFileSync(statusFile,JSON.stringify(localReport));
       writeFileSync(path.join(repo,'scripts/ci-plan.mjs'),readFileSync(path.join(repo,'scripts/ci-plan.mjs'),'utf8')+'\n// changed source\n');assert.equal(run(success).status,1);assert.equal(status().status,1);
     }finally{for(const key of Object.keys(previous)){if(previous[key]===undefined)delete process.env[key];else process.env[key]=previous[key]}}
   }finally{rmSync(directory,{recursive:true,force:true})}
@@ -243,7 +250,7 @@ test('pnpm prerequisites provision full main and representative core lanes',()=>
   const request=path=>({available:true,changes:[{status:'M',path}]});
   const representative=createCiPlan(contract,request('src/dsh/task-state.ts'),selectionIdentity);
   const ui=createCiPlan(contract,request('src/client.ts'),selectionIdentity);
-  assert.equal(representative.jobCount,8);assert.equal(ui.jobCount,9);
+  assert.equal(representative.jobCount,9);assert.equal(ui.jobCount,10);
   for (const selection of [full, ui]) {
     const sidebar = lanePlan(contract, selection, 'browser').checks.find(check => check.id === 'memory-sidebar-web');
     assert.equal(sidebar?.packed, true);
@@ -252,7 +259,8 @@ test('pnpm prerequisites provision full main and representative core lanes',()=>
   for(const [selection,id,required] of [
     [full,'main-unit-evaluations',['publint']],
     [full,'main-integration',['ci-native-integration-1','ci-native-integration-2']],
-    [representative,'core-linux-x64',['publint','ci-native-integration-1','ci-native-integration-2']],
+    [representative,'core-linux-x64-unit-evaluations',['publint']],
+    [representative,'core-linux-x64-integration',['ci-native-integration-1','ci-native-integration-2']],
   ]){
     const lane=selection.lanes.find(lane=>lane.id===id);
     assert.equal(lane.pnpm,true,id);assert.equal(Object.hasOwn(lane,'pnpmVersion'),false,id);
@@ -274,7 +282,7 @@ test('selected coverage fails safe and retains the complete inventory in full mo
   assert.equal(createCiPlan(contract,{available:true,changes,dshSha:'a'.repeat(40)},selectionIdentity).mode,'representative');
   assert.ok(createCiPlan(contract,request('src/dsh/coding-workflow/intent.ts'),selectionIdentity).lanes.some(l=>l.browser));
   for(const dshSha of ['', 'master', 'a'.repeat(39)])assert.throws(()=>createCiPlan(contract,{...request('docs/guide.md'),dshSha},selectionIdentity));
-  for(const [file,count,reports]of [['docs/guide.md',2,0],['src/dsh/task-state.ts',8,4],['src/client.ts',9,5],['src/dsh/lisp/sandbox.darwin.ts',13,7],['src/dsh/lisp/sandbox.ts',13,7]]){
+  for(const [file,count,reports]of [['docs/guide.md',2,0],['src/dsh/task-state.ts',9,5],['src/client.ts',10,6],['src/dsh/lisp/sandbox.darwin.ts',12,6],['src/dsh/lisp/sandbox.ts',12,6]]){
     const p=createCiPlan(contract,request(file),selectionIdentity);assert.equal(p.jobCount,count,file);assert.equal(p.lanes.length,reports,file);
     assert.equal(validateCiEvidence(contract,goodEntries(state,p),state,p),true,file);
     const jobs=Object.fromEntries(requiredJobs.map(id=>[id,{result:id==='select'||(id==='checks'?p.lanes.length:id==='dsh-build'?p.dshTargets.length:p.nativeTargets.length)?'success':'skipped'}]));assert.equal(requiredJobsSucceeded(jobs,p),true);
@@ -284,7 +292,14 @@ test('selected coverage fails safe and retains the complete inventory in full mo
   for(const r of [request('unknown/new-file.ts'),request('skills/kiokuko/SKILL.md'),request('src/serialization/validate.ts'),request('package-lock.json'),request('scripts/verify.mjs'),request('tests/fixtures/dsh-runtime/package.json'),request('docs/guide.md','D'),request('src/dsh/task-state.ts','R100'),{available:false,changes:[]},{available:true,changes:[]},{...request('docs/guide.md'),full:true}])assert.equal(createCiPlan(contract,r,selectionIdentity).mode,'full');
 
   for(const [key,target]of Object.entries(ciPlatforms)){
-    for(const plan of partitionPlans(contract,'lisp',target.platform)){const lane=full.lanes.find(l=>l.key===key&&l.selectors[0].profile==='lisp'&&l.selectors[0].partition===plan.partition);assert.deepEqual(lanePlan(contract,full,lane.id).checks,plan.checks);if(key==='darwin-arm64')assert.equal(lane.runner,'macos-latest')}
+    for (const plan of partitionPlans(contract, 'lisp', target.platform)) {
+      const owners = full.lanes.filter(lane => lane.key === key && lane.selectors.some(selector =>
+        selector.profile === 'lisp' && selector.partition === plan.partition));
+      assert.equal(owners.length, 1);
+      const checks = lanePlan(contract, full, owners[0].id).checks;
+      for (const check of plan.checks) assert.deepEqual(checks.filter(entry => entry.id === check.id), [check]);
+      if (key === 'darwin-arm64') assert.equal(owners[0].runner, 'macos-latest');
+    }
     const checks = full.lanes.filter(lane => lane.key === key).flatMap(lane => lanePlan(contract,full,lane.id).checks);
     for (const check of verificationPlan(contract,'semantic',target.platform).checks.filter(c=>c.id!=='build'))
       assert.deepEqual(checks.filter(c=>c.id===check.id),[check],`${key}/${check.id} has one owner`);
@@ -295,8 +310,9 @@ test('selected coverage fails safe and retains the complete inventory in full mo
   for (const check of verificationPlan(contract, 'runtime', 'darwin').checks.filter(check => check.id !== 'build'))
     assert.deepEqual(macChecks.filter(entry => entry.id === check.id), [check]);
   assert.deepEqual(lanePlan(contract, full, 'browser').checks, verificationPlan(contract, 'browser', 'linux').checks);
-  const representative=createCiPlan(contract,request('src/dsh/task-state.ts'),selectionIdentity),core=lanePlan(contract,representative,'core-linux-x64').checks;
-  assert.equal(core.filter(c=>c.id==='build').length,1);for(const id of ['ci-native-unit','ci-native-integration-1','ci-native-integration-2'])assert.ok(core.some(c=>c.id===id),id);
+  const representative=createCiPlan(contract,request('src/dsh/task-state.ts'),selectionIdentity);
+  const core = representative.lanes.filter(lane => lane.id.startsWith('core-')).flatMap(lane => lanePlan(contract, representative, lane.id).checks);
+  assert.equal(core.filter(c=>c.id==='build').length,2);for(const id of ['ci-native-unit','ci-native-integration-1','ci-native-integration-2'])assert.ok(core.some(c=>c.id===id),id);
   const nativeChecks=representative.lanes.filter(l=>l.id.startsWith('lisp-')).flatMap(l=>lanePlan(contract,representative,l.id).checks);
   for(const id of ['lisp-native-1','lisp-native-2','owned-native'])assert.ok(nativeChecks.some(c=>c.id===id),id);
   for(const id of ['consumer-npm','consumer-pnpm','dsh-cli-profile'])assert.ok(lanePlan(contract,representative,'consumer-linux-x64').checks.some(c=>c.id===id),id);
@@ -384,17 +400,20 @@ test('CI schedules Linux x64 and macOS ARM64 while runtime native target support
   assert.ok(Object.hasOwn(nativeTargets,'linux-arm64'),'CI scope does not remove runtime/native-build support');
 });
 
-test('official DSH builds once per platform and Lisp shards run in independent lanes without losing checks',()=>{
-  const selection=createCiPlan(contract,{full:true,dshSha:'a'.repeat(40)},selectionIdentity);
-  assert.deepEqual(selection.dshTargets?.map(target=>target.key).sort(),['darwin-arm64','linux-x64']);
-  for(const platform of ['linux','darwin']) {
-    const lanes=plans(selection).filter(lane=>lane.platform===platform && lane.selectors.some(s=>s.profile==='lisp'));
-    const shards=lanes.filter(lane=>lane.checks.some(check=>/^lisp-native-\d+$/.test(check.id)));
-    assert.equal(shards.length,2,'the two shards must be independent matrix jobs');
-    assert.ok(shards.every(lane=>lane.checks.filter(check=>/^lisp-native-\d+$/.test(check.id)).length===1));
-    const observed=lanes.flatMap(lane=>lane.checks.filter(check=>check.id!=='build').map(check=>check.id));
-    const expected=verificationPlan(contract,'lisp',platform).checks.filter(check=>check.id!=='build').flatMap(check=>
-      check.id==='lisp-native'?['lisp-native-1','lisp-native-2']:check.id==='skill-delivery'?['skill-delivery-source','skill-delivery-packed']:[check.id]);
-    assert.deepEqual(observed.sort(),expected.sort(),'all checks still have exactly one owner per OS');
-  }
+test('full macOS verification requests one runner and executes the union of all selected checks', () => {
+  const selection = createCiPlan(contract, { full: true, dshSha: 'a'.repeat(40) }, selectionIdentity);
+  assert.deepEqual(selection.dshTargets.map(target => target.key).sort(), ['darwin-arm64', 'linux-x64']);
+  const mac = plans(selection).filter(lane => lane.platform === 'darwin');
+  assert.equal(mac.length, 1);
+  const expected = [
+    ...partitionPlans(contract, 'lisp', 'darwin').flatMap(plan => plan.checks),
+    ...partitionPlan(contract, 'ci-main', 'consumers', 'darwin').checks,
+    ...verificationPlan(contract, 'semantic', 'darwin').checks,
+  ];
+  assert.deepEqual(mac[0].checks, [...new Map(expected.map(check => [check.id, check])).values()]);
+  assert.ok(mac[0].sbcl && mac[0].pnpm && mac[0].fixture && mac[0].cli);
+  const linux = plans(selection).filter(lane => lane.platform === 'linux');
+  const shardOwners = ['lisp-native-1', 'lisp-native-2'].map(id => linux.filter(lane => lane.checks.some(check => check.id === id)));
+  assert.deepEqual(shardOwners.map(owners => owners.length), [1, 1]);
+  assert.notEqual(shardOwners[0][0].id, shardOwners[1][0].id);
 });
