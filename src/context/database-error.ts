@@ -6,13 +6,22 @@ const integrity = new Set([11, 24, 26]);
 
 export function contextDatabaseError(
   error: unknown,
+  messages: Record<'CONFLICT' | 'INTEGRITY_ERROR' | 'DATABASE_ERROR', string>,
   uniquenessFailures?: ReadonlySet<string>,
-): 'CONFLICT' | 'INTEGRITY_ERROR' | 'DATABASE_ERROR' {
+): KiokukoError {
   if (error instanceof KiokukoError) throw error;
-  const code = sqliteErrorCode(error);
-  if (code === undefined) throw error;
-  if ((code === 1555 || code === 2067) && error instanceof Error && uniquenessFailures?.has(error.message)) return 'CONFLICT';
-  if (integrity.has(code & 0xff)) return 'INTEGRITY_ERROR';
-  if (operational.has(code & 0xff)) return 'DATABASE_ERROR';
-  throw error;
+  const sqliteCode = sqliteErrorCode(error);
+  if (sqliteCode === undefined) throw error;
+  const sqlitePrimaryCode = sqliteCode & 0xff;
+  let code: keyof typeof messages;
+  if ((sqliteCode === 1555 || sqliteCode === 2067) && error instanceof Error && uniquenessFailures?.has(error.message)) {
+    code = 'CONFLICT';
+  } else if (integrity.has(sqlitePrimaryCode)) {
+    code = 'INTEGRITY_ERROR';
+  } else if (operational.has(sqlitePrimaryCode)) {
+    code = 'DATABASE_ERROR';
+  } else {
+    throw error;
+  }
+  return new KiokukoError(code, messages[code], { sqliteCode, sqlitePrimaryCode });
 }

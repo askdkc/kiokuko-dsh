@@ -207,10 +207,11 @@ const INTAKE_FEEDBACK_UNIQUENESS_FAILURES = new Set([
 ]);
 
 function normalizeDatabaseError(error: unknown, uniquenessFailures?: ReadonlySet<string>): never {
-  const code = contextDatabaseError(error, uniquenessFailures);
-  if (code === 'CONFLICT') conflict();
-  if (code === 'INTEGRITY_ERROR') integrity();
-  return fail(code, DATABASE_MESSAGE);
+  throw contextDatabaseError(error, {
+    CONFLICT: CONFLICT_MESSAGE,
+    INTEGRITY_ERROR: INTEGRITY_MESSAGE,
+    DATABASE_ERROR: DATABASE_MESSAGE,
+  }, uniquenessFailures);
 }
 
 function requiredString(value: unknown): string {
