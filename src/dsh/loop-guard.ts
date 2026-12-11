@@ -6,6 +6,8 @@ export type DshLoopGuardDecision = 'deliver' | 'replan' | 'wait_user' | 'blocked
 export interface DshLoopGuardClaim {
   readonly claimId: string
   readonly decision: DshLoopGuardDecision
+  /** The original decision's reason. Claims predating the progress policy have none. */
+  readonly reason: 'new_observation' | 'no_progress' | 'delivery_limit' | null
   readonly ordinal: number
   readonly generation: number
   readonly recovered: boolean
@@ -14,6 +16,7 @@ export interface DshLoopGuardClaim {
 
 interface LoopClaimRow extends Record<string, unknown> {
   decision: DshLoopGuardDecision
+  reason: DshLoopGuardClaim['reason']
   ordinal: number
   generation: number
   resolution: 'user_answer' | 'manual_user' | 'superseded' | null
@@ -50,7 +53,7 @@ export function claimAutomaticContinuationInTransaction(
   const instructionDigest = digest(input.instructionDigest, 'instructionDigest')
   const progressDigest = digest(input.progressDigest, 'progressDigest')
   const existingClaim = database.prepare(`
-    SELECT decision, ordinal, generation, resolution, run_id AS runId, dsh_session_id AS sessionId
+    SELECT decision, reason, ordinal, generation, resolution, run_id AS runId, dsh_session_id AS sessionId
       FROM dsh_loop_guard_claims WHERE claim_id = ?
   `).get<LoopClaimRow & { runId: string; sessionId: string }>(claimId)
   if (existingClaim !== undefined) {
@@ -59,6 +62,7 @@ export function claimAutomaticContinuationInTransaction(
     return Object.freeze({
       claimId,
       decision: existingClaim.resolution === 'user_answer' ? 'deliver' : existingClaim.decision,
+      reason: existingClaim.reason,
       ordinal: existingClaim.ordinal,
       generation: existingClaim.generation,
       recovered: existingClaim.resolution === 'user_answer',
@@ -89,6 +93,7 @@ export function claimAutomaticContinuationInTransaction(
       AND decision IN ('deliver', 'replan')
   `).get<{ deliveries: number }>(runId, dshSessionId, generation, instructionDigest)!.deliveries >= input.deliveryLimit
   const decision = limitReached || previous === 2 ? 'blocked' : previous === 1 ? 'replan' : 'deliver'
+  const reason = limitReached ? 'delivery_limit' : decision === 'deliver' ? 'new_observation' : 'no_progress'
   const ordinal = state.automaticCount + 1
   database.prepare(`
     UPDATE dsh_loop_guard_states
@@ -101,9 +106,8 @@ export function claimAutomaticContinuationInTransaction(
       claim_id, run_id, dsh_session_id, instruction_digest, generation, ordinal,
       decision, created_at, progress_digest, policy_version, reason
     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 2, ?)
-  `).run(claimId, runId, dshSessionId, instructionDigest, generation, ordinal, decision, now, progressDigest,
-    limitReached ? 'delivery_limit' : decision === 'deliver' ? 'new_observation' : 'no_progress')
-  return Object.freeze({ claimId, decision, ordinal, generation, recovered: false, replayed: false })
+  `).run(claimId, runId, dshSessionId, instructionDigest, generation, ordinal, decision, now, progressDigest, reason)
+  return Object.freeze({ claimId, decision, reason, ordinal, generation, recovered: false, replayed: false })
 }
 
 export function resetLoopGuardForUserInTransaction(

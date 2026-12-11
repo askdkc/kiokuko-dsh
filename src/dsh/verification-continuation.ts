@@ -4,7 +4,7 @@ import { canonicalContentHash } from '../serialization/validate.js'
 import { continuationMessage, continuationProgress } from './continuation-evidence.js'
 import { readCodingWorkflow } from './coding-workflow/store.js'
 import type { DshCoreRuntime } from './core-runtime.js'
-import { claimAutomaticContinuationInTransaction } from './loop-guard.js'
+import { claimAutomaticContinuationInTransaction, type DshLoopGuardClaim } from './loop-guard.js'
 import { observeNativeUserCancellation } from './native-cancellation-observer.js'
 import { saveSessionNotice } from './plugin-records.js'
 import { KIOKUKO_DSH_SOURCE_KIND } from './plugin-source.js'
@@ -24,6 +24,13 @@ function claimId(lease: TaskLease, turn: number): string {
 
 const verificationInstruction = canonicalContentHash('verify the current requested outcome')
 const verificationWakeLimit = 2
+
+function verificationStopText(reason: DshLoopGuardClaim['reason']): string {
+  const status = '完了条件の検証が残っています。作業は保持されています。'
+  if (reason === 'no_progress') return `作業結果に変化がないため停止しました。\n理由：${reason}\n${status}`
+  if (reason === 'delivery_limit') return `自動継続の設定上限に達したため停止しました。\n理由：${reason}\n${status}`
+  return '完了条件の検証が残っています。自動再試行を終了しました。作業は保持されています。'
+}
 
 export function isVerificationContinuation(message: any): boolean {
   return message?.source?.kind === KIOKUKO_DSH_SOURCE_KIND &&
@@ -98,7 +105,9 @@ export async function continueVerification(input: {
             sessionId: authority.sessionId,
             rootPath: authority.repositoryRoot,
             kind: 'status',
-            text: '完了条件の検証が残っています。自動再試行を終了しました。作業は保持されています。',
+            text: verificationStopText(decision.reason),
+            // Multiple blocked turns share one notice per human-input generation.
+            keepFirstStatusText: true,
             anchorSeq: 0,
           })
         }

@@ -26,6 +26,7 @@ export function readEvolutionObservation(db: SqliteDatabase, binding: EvolutionO
 export interface SessionNotice {
   id: string; runId: string; sessionId: string; rootPath: string
   kind: 'report' | 'status'; text: string; anchorSeq: number
+  keepFirstStatusText?: boolean
 }
 
 /** A native sequence is only a display anchor; no native event is appended. */
@@ -35,8 +36,9 @@ export function saveSessionNotice(db: SqliteDatabase, notice: SessionNotice): vo
     run_id: string; dsh_session_id: string; root_path: string; kind: string; text: string
   }>(notice.id)
   if (previous) {
+    const keepText = notice.kind === 'status' && notice.keepFirstStatusText
     if (previous.run_id !== notice.runId || previous.dsh_session_id !== notice.sessionId || previous.root_path !== root
-      || previous.kind !== notice.kind || previous.text !== notice.text) throw new Error('Conflicting session notice')
+      || previous.kind !== notice.kind || (!keepText && previous.text !== notice.text)) throw new Error('Conflicting session notice')
     return
   }
   db.prepare('INSERT INTO dsh_session_notices(id,run_id,dsh_session_id,root_path,kind,text,anchor_seq) VALUES(?,?,?,?,?,?,?)')

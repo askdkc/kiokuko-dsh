@@ -30,10 +30,19 @@ test('observed progress keeps delivering; repeated observations get one replan a
       }
       return withImmediateTransaction(database, () => claimAutomaticContinuationInTransaction(database, input))
     }
-    for (let i = 1; i <= 5; i++) assert.equal(claim(i, i).decision, 'deliver')
-    assert.equal(claim(6, 5, 'worded differently').decision, 'replan')
-    assert.equal(claim(6, 5).replayed, true)
-    assert.equal(claim(7, 5).decision, 'blocked')
+    for (let i = 1; i <= 5; i++) {
+      const delivered = claim(i, i)
+      assert.equal(delivered.decision, 'deliver')
+      assert.equal(delivered.reason, 'new_observation')
+    }
+    const replan = claim(6, 5, 'worded differently')
+    assert.equal(replan.decision, 'replan')
+    assert.equal(replan.reason, 'no_progress')
+    assert.deepEqual(claim(6, 5), { ...replan, replayed: true })
+    const blocked = claim(7, 5)
+    assert.equal(blocked.decision, 'blocked')
+    assert.equal(blocked.reason, 'no_progress')
+    assert.deepEqual(claim(7, 6), { ...blocked, replayed: true })
     assert.equal(claim(8, 4).decision, 'replan', 'returning to earlier evidence is not progress')
     assert.equal(claim(9, 4).decision, 'blocked')
     assert.equal(claim(10, 6).decision, 'deliver')
@@ -69,6 +78,10 @@ test('upgrade preserves old delivery history and does not retry a reserved nativ
       VALUES (?,'run','session',?,0,4,'wait_user','now')`).run(continuation, digest)
     assert.deepEqual(migrateDatabase(database).applied, [52, 53, 54, 55, 56, 57])
     assert.equal(database.prepare('SELECT decision FROM dsh_loop_guard_claims').get()?.decision, 'wait_user')
+    const legacy = withImmediateTransaction(database, () => claimAutomaticContinuationInTransaction(database, {
+      runId: 'run', dshSessionId: 'session', claimId: continuation, instructionDigest: digest, progressDigest: digest,
+    }))
+    assert.equal(legacy.reason, null)
     assert.equal(database.prepare('SELECT status FROM dsh_boundary_jobs').get()?.status, 'pending')
     assert.equal(reserveOutboxDelivery(database, continuation, 'then'), true)
     assert.equal(reserveOutboxDelivery(database, continuation, 'later'), false)
