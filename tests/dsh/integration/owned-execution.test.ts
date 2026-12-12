@@ -265,6 +265,7 @@ test('actual timeout and background cancellation persist terminal flags without 
     f.bind(command,'.')
     const timeout=await f.execute('kioku_exec',{command,timeoutMs:100},'timeout')
     assert.equal(timeout.receipt.timedOut,true)
+    assert.equal(timeout.receipt.processStopped,true)
     assert.equal(timeout.receipt.verification,'failed')
     assert.equal(timeout.receipt.outputComplete,false)
     const started=await f.execute('kioku_exec',{command:"node -e 'require(\"fs\").appendFileSync(\"cancel-count\",\"x\");setInterval(()=>{},1000)'",background:true},'cancel-job')
@@ -280,6 +281,7 @@ test('actual timeout and background cancellation persist terminal flags without 
     }
     assert.equal(final.receipt.state,'completed')
     assert.equal(final.receipt.cancelled,true)
+    assert.equal(final.receipt.processStopped,true)
     assert.equal(final.receipt.verification,'failed')
     await f.restart()
     const replay=await f.execute('kioku_result',{operationId:started.receipt.operationId},'after-restart')

@@ -102,3 +102,11 @@ test('Lisp quote-all command composition requires exact rebind and then supports
     assert.equal(assessTaskCompletion(f.db,f.runId).verified,true,'exact quote-all shell source can establish fresh selected-test proof')
   }finally{await f.close()}
 })
+
+test('an exit status without explicit stop confirmation cannot release owned work', async () => {
+  const { readSupervisorReport } = await import('../../../src/dsh/execution-result.js')
+  for (const processStopped of [undefined, false, 1, 'true']) {
+    const report = JSON.stringify({processStarted:true, exitCode:0, signal:null, processStopped})
+    assert.equal(readSupervisorReport(report).processStopped, false)
+  }
+})

@@ -6,7 +6,7 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { openGuardrail } from '../../../scripts/guardrail-artifacts.mjs'
 import { canonicalContentHash } from '../../serialization/validate.js'
-import { observeProcessResult, type HostProcessResult } from '../execution-result.js'
+import { boundSupervisorDrain, readSupervisorReport, observeProcessResult, type HostProcessResult } from '../execution-result.js'
 import { pinnedRuntimePath } from '../inherited-descriptor.js'
 import { registerStructuredObservation, markUncertainProtocolResult, sha } from './evidence.js'
 import { PROTOCOL_ISSUER, type ProtocolObservation, type ProtocolReceipt, type ProtocolState } from './contracts.js'
@@ -144,7 +144,7 @@ export function runProtocolTests(state: ProtocolState, operationId: string, sign
     const child=spawned!
     let terminal='',channel='',output='',timedOut=false,capped=false,error=launchError,started=!!launchError
     if(launchError)onStarted?.()
-    const stop=()=>{try{child.kill('SIGTERM')}catch{}}
+    const stop=()=>child.stdin?.end()
     const timer=setTimeout(()=>{timedOut=true;stop()},timeoutMs)
     const abort=()=>stop();signal.addEventListener('abort',abort,{once:true});if(signal.aborted)stop()
     child.stdio[4]?.on('data',(chunk:Buffer)=>{terminal+=chunk.toString();if(terminal.length>1024){capped=true;stop()}if(!started&&terminal.includes('"processStarted":true')){started=true;onStarted?.()}})
@@ -152,10 +152,16 @@ export function runProtocolTests(state: ProtocolState, operationId: string, sign
     const collect=(chunk:Buffer)=>{output+=chunk.toString();if(Buffer.byteLength(output)>4*1024*1024){output=output.slice(0,4*1024*1024);capped=true;stop()}}
     child.stdout?.on('data',collect);child.stderr?.on('data',collect);child.on('error',cause=>{error=cause.message})
     if(launchError){child.stdin?.end();stop()}
+    let drainExpired = false
+    boundSupervisorDrain(child, () => { drainExpired = true; error ||= 'Command output pipes remained open' })
     child.on('close',()=>{
       clearTimeout(timer);signal.removeEventListener('abort',abort);rmSync(directory,{recursive:true,force:true})
       let exitCode:number|null=null,processSignal:string|null=null,processStopped=false,observation:ProtocolObservation|undefined
-      try{const final=JSON.parse(terminal);exitCode=final.exitCode;processSignal=final.signal;if(final.processStarted!==true||!(final.exitCode===null||Number.isInteger(final.exitCode))||!(final.signal===null||typeof final.signal==='string'))throw Error('Not launched');processStopped=true}catch{error||='Missing terminal observation'}
+      try {
+        ({exitCode, signal:processSignal, processStopped} = readSupervisorReport(terminal))
+        if (drainExpired) processStopped = false
+        if (!processStopped) error ||= 'Command termination unconfirmed'
+      } catch { error ||= 'Missing terminal observation' }
       try{const candidate=JSON.parse(channel);const keys=['tests','passed','failed','assertionFailures','otherFailures','skipped','todo','cancelled','explicit'];const all=['schema','operationId','runtimeDigest','environmentDigest','complete',...keys].sort();if(!candidate||JSON.stringify(Object.keys(candidate).sort())!==JSON.stringify(all)||candidate.schema!==1||candidate.operationId!==operationId||candidate.runtimeDigest!==runtime.runtimeDigest||candidate.environmentDigest!==environmentDigest||typeof candidate.complete!=='boolean'||keys.some(key=>!Number.isSafeInteger(candidate[key])||candidate[key]<0)||candidate.tests>100000||candidate.tests!==candidate.passed+candidate.failed+candidate.skipped+candidate.todo||candidate.assertionFailures+candidate.otherFailures!==candidate.failed||candidate.cancelled>candidate.otherFailures||candidate.explicit>candidate.tests)throw Error('Invalid observation');observation=candidate}catch{error||='Missing structured test observation'}
       const complete=!capped&&!error&&!timedOut&&!signal.aborted&&processSignal===null
       const summary=observation?{tests:observation.tests,pass:observation.passed,fail:observation.failed,cancelled:observation.cancelled,skipped:observation.skipped,todo:observation.todo}:undefined

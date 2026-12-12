@@ -16,7 +16,7 @@ import { findSecret } from '../memory/secrets.js'
 import { KiokukoError } from '../errors.js'
 import { applicationSourceDigest, beginMemoryExecution, completeMemoryExecution, type MemoryApplicationIdentity } from '../memory/application.js'
 import { beginTaskCompletionExecution, finishTaskCompletionExecution, saveTaskCompletionReceipt, completionSourceDigest } from './task-completion.js'
-import { observeProcessResult } from './execution-result.js'
+import { boundSupervisorDrain, readSupervisorReport, observeProcessResult } from './execution-result.js'
 import { parseTestSummary, type TapSummary } from './node-tap-summary.js'
 import {ExecutionJournal} from './execution-journal.js'
 import {shellArguments} from './execution-command.js'
@@ -570,32 +570,37 @@ export class OwnedExecutionService {
   }
 }
 
-/** Normal user environment, process group cancellation, bounded complete output. */
+/** Normal user environment, process tree cancellation, bounded complete output. */
 export function runOwnedProcess(command:string,cwd:string,shell:'bash'|'zsh',signal:AbortSignal,timeoutMs:number,onStarted?:()=>void) {
   if(signal.aborted)return Promise.resolve(observeProcessResult({isError:true,value:{exitCode:null,signal:null,timedOut:false,aborted:true,processStarted:false,processStopped:true,outputComplete:false},content:[{type:'text',text:''}]}))
   return new Promise<ReturnType<typeof observeProcessResult>>(resolve => {
     const env = {...process.env}; delete env.NODE_TEST_CONTEXT
     const supervisor=fileURLToPath(new URL('../../lisp/supervisor.mjs',import.meta.url))
-    // Closing the host's liveness pipe also kills the process group after a
+    // Closing the host's liveness pipe also triggers tree cleanup after a
     // crash. Environment is inherited, never serialized into launch arguments.
     const child = spawn(process.execPath,[supervisor,JSON.stringify({command:shell,args:['-c',command],cwd,group:process.platform!=='win32',report:true})],{cwd,env,stdio:['pipe','pipe','pipe','ignore','pipe']})
     let terminal='', processStarted=false
     child.stdio[4]?.on('data',(chunk:Buffer)=>{if(terminal.length<1024){terminal+=chunk.toString('utf8');
       if(!processStarted&&terminal.includes('"processStarted":true')){processStarted=true;onStarted?.()}}})
     const chunks:Buffer[] = []; let bytes = 0, timedOut = false, capped = false
-    const stop = () => {try{child.kill('SIGTERM')}catch{/* already exited */}}
+    const stop = () => child.stdin?.end()
     const timer = setTimeout(() => {timedOut=true;stop()},timeoutMs)
     const abort = () => stop(); signal.addEventListener('abort',abort,{once:true}); if(signal.aborted)stop()
     const collect = (chunk:Buffer) => { bytes += chunk.length; if(bytes <= 32 * 1024 * 1024)chunks.push(chunk); else {capped=true;stop()} }
     child.stdout!.on('data',collect); child.stderr!.on('data',collect)
     let error = ''
     child.on('error',cause => {error=cause.message})
+    let drainExpired = false
+    boundSupervisorDrain(child, () => { drainExpired = true; error ||= 'Command output pipes remained open' })
     child.on('close',(exitCode,termSignal) => {
       clearTimeout(timer); signal.removeEventListener('abort',abort)
-      const output = Buffer.concat(chunks).toString('utf8') + (error ? `\n${error}` : '')
       let processStopped=false
-      try{const reported=terminal.trim().split('\n').map(line=>JSON.parse(line)).find(item=>item.kind==='completed'||item.kind===undefined);
-        if(!reported||reported.processStarted!==true||!(reported.exitCode===null||Number.isInteger(reported.exitCode))||!(reported.signal===null||typeof reported.signal==='string'))throw new Error('Missing completion');exitCode=reported.exitCode;termSignal=reported.signal;processStopped=true}catch{error ||= 'Missing final process report'}
+      try {
+        ({exitCode, signal:termSignal, processStopped} = readSupervisorReport(terminal))
+        if (drainExpired) processStopped = false
+        if (!processStopped) error ||= 'Command termination unconfirmed'
+      } catch { error ||= 'Missing final process report' }
+      const output = Buffer.concat(chunks).toString('utf8') + (error ? `\n${error}` : '')
       const outputComplete=!capped&&!error&&!timedOut&&!signal.aborted&&!termSignal
       const summary=outputComplete?parseTestSummary(output,true):undefined
       resolve(observeProcessResult({isError:exitCode!==0 || !!termSignal || timedOut || signal.aborted || capped || !!error,
