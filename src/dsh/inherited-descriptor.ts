@@ -8,9 +8,16 @@ export function inheritedDescriptorPath(descriptor: number): string {
   throw new Error(`Descriptor-backed execution is unsupported on ${process.platform}`)
 }
 
+/** Resolve one retained descriptor through the host kernel's stable identity path. */
+export function pinnedDescriptorPath(descriptor: number): string {
+  if (process.platform !== 'darwin') return inheritedDescriptorPath(descriptor)
+  if (!Number.isSafeInteger(descriptor) || descriptor < 3) throw new Error('Invalid inherited descriptor')
+  const { dev, ino } = fstatSync(descriptor, { bigint: true })
+  return `/.vol/${dev}/${ino}`
+}
+
 /** On macOS the device descriptor is readable but the kernel cannot exec it. */
 export function pinnedRuntimePath(parentFd: number, childFd: number): string {
   if (process.platform !== 'darwin') return inheritedDescriptorPath(childFd)
-  const { dev, ino } = fstatSync(parentFd, { bigint: true })
-  return `/.vol/${dev}/${ino}`
+  return pinnedDescriptorPath(parentFd)
 }
