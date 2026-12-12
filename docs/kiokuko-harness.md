@@ -41,13 +41,35 @@ It disables the Kiokuko factory, enables the standard factory, and removes the m
 
 `AgentFactory.createAgent` and `resume` publish agents only after scoped setup. The registry, session storage, model adapters, system prompt assembly, tool execution and UI remain native DSH services. Kiokuko owns the inbox, turn/step scheduling, direct intake and continuation callbacks. Public pre-step, turn-stopping and idle notifications remain available to other plugins; the standard AgentLoop is not required to drive them.
 
-`followup` wakes the next turn; `steer` wakes the next step; `inject` queues context without waking an idle agent. Rejected intake retains its request and parks until another wake, rather than consuming it or spinning. Cancellation preserves a streamed prefix, closes the turn and leaves subsequent input usable. Resume reads the persisted session, closes interrupted turns with native recovery records and does not automatically repeat past tool effects. This does not provide exactly-once effects after an unacknowledged external operation: inspect its receipt before retrying.
+`followup` wakes the next turn; `steer` wakes the next step; `inject` queues context without waking an idle agent. Rejected intake retains its request and parks until another wake, rather than consuming it or spinning. Cancellation preserves a streamed prefix, closes the turn and leaves subsequent input usable. Resume reads the persisted session, closes interrupted turns with native recovery records and does not automatically repeat past tool effects. [Check each tool result before continuing](#recovering-an-interrupted-tool-batch).
 
 Model failures use the host's `agent/request-error` recovery policy. Kiokuko recognizes a generic `PI_AI_ERROR` carrying a structured `Codex WebSocket failure` diagnostic with close code `1012` (service restart) or `1013` (try again later) as `TRANSPORT`. Existing classifications, HTTP client rejections, malformed diagnostics and other close codes are unchanged. Retry limits, delays and cancellation remain host-owned; the factory does not force a retry or switch transports. Failed streamed output is retained as an attempt, not committed tool calls, and retrying that model step does not rerun previously settled tools.
 
 Parent and child agents use the same factory and native scope inheritance. A separately scheduled turn clears the caller's ambient task lease and resolves its own authority at tool admission. A child restricted by the native tools service cannot execute a denied tool through this driver.
 
 Lisp function definition, composition, invocation and workspace observation do not require switching to task mode or creating a Working task. Only the caller's own protected-mode worker may be reused; development workers and other owners' heaps are never borrowed. Other calls use protected scratch without a repository mount or host RPC. Arbitrary Lisp is not certified pure by a JSON schema. Shared publication, file changes and external commands retain their existing task/approval/receipt boundaries. A child with an exact live native owner inherits only Lisp capabilities its native scope already exposes, with separate results and scratch execution. There is no worker handoff layer. Real SBCL behavior remains an explicit environment-dependent acceptance check.
+
+## Recovering an interrupted tool batch
+
+Review each call in the interrupted step separately. Match the tool call ID in `assistant/message` to `data.message.toolCallId` in `tool/result` and check `data.error.code`. A failed turn can include successful calls. Never replay the whole batch.
+
+| Recorded result | What to do next |
+| --- | --- |
+| Success | Reuse the saved result. |
+| `TOOL_OUTCOME_UNKNOWN` | The call may have taken effect before the result was lost. Check the target system or its receipt before deciding whether to retry. |
+| `TOOL_NOT_STARTED` | The harness never started this call. Resolve any earlier calls it depends on, then run it only if still needed and authorized. |
+
+For `TOOL_OUTCOME_UNKNOWN`, use a read-only check against the original target. The harness cannot verify external effects for you.
+
+| Operation | How to check |
+| --- | --- |
+| File edit | Read the affected lines and compare them with the intended change. Check for partial edits. |
+| Git commit | Run `git log -1 -p` on the target branch and compare the patch. Search earlier commits if the branch has advanced. |
+| Git push | Run `git ls-remote origin refs/heads/main` with the actual remote and destination ref. Compare the reported SHA with the intended commit. If the ref has moved, check whether its history includes that commit. |
+| Database insert | Use `SELECT` with the original unique key or request ID and compare the stored values. |
+| Service restart | Check the service status, start time and restart logs on the target host against the time of the call. |
+
+If the change is already in place, continue without repeating it. Retry only after confirming the original operation had no effect, is no longer in progress and is still needed and authorized. If the effect is partial or unclear, pause dependent work and report what you verified and what remains unknown.
 
 ## Memory and improvement
 
