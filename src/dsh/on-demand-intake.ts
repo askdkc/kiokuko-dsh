@@ -148,6 +148,7 @@ interface Execution {
   readonly signal: AbortSignal
   readonly parent?: unknown
   readonly environment?: unknown
+  readonly host?: unknown
   readonly token?: symbol
 }
 interface Definition {
@@ -2581,13 +2582,17 @@ export class OnDemandIntake {
   private nativeParent(execution: Execution): boolean {
     if (execution.parent === undefined) return true
     const reference = execution.parent
-    // Newer DSH carries the enclosing execution's environment alongside its token.
     const structured = typeof reference === 'object' && reference !== null
     const token = structured && 'token' in reference ? reference.token : reference
     if (typeof token !== 'symbol') return false
     const parent = this.#nativePrograms.get(token)
     if (!parent || parent.agent !== execution.agent) return false
-    if (structured && (!('environment' in reference) || reference.environment !== parent.environment)) return false
+    if (structured) {
+      // DSH renamed the inherited target from environment to host. Local targets can be undefined.
+      if (!('host' in reference) && !('environment' in reference)) return false
+      if (('host' in reference ? reference.host : undefined) !== parent.host) return false
+      if (('environment' in reference ? reference.environment : undefined) !== parent.environment) return false
+    }
     return this.unownedNative(parent) ||
       (this.bound(parent)?.nativeUnowned === true && this.nativeLisp(parent))
   }
