@@ -9,7 +9,7 @@ import { mkdtemp, mkdir, writeFile, readFile, rm } from 'node:fs/promises'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { fileURLToPath, pathToFileURL } from 'node:url'
-import { processIdentity, sameProcess } from '../../../../lisp/process-identity.mjs'
+import { processIdentity, sameProcess, trustedExecutablePath } from '../../../../lisp/process-identity.mjs'
 import { sandboxLaunch } from '../../../../src/dsh/lisp/sandbox.js'
 
 test('Linux process identity accepts disappearance during proc stat reads only', t => {
@@ -443,17 +443,25 @@ test('the runtime report identifies the actual namespace child', { timeout: 1000
   })
 })
 
-test('Linux launch plan reserves a private ownership fd without changing sandbox protection', async () => {
+test('Linux launch plan rejects PATH launchers and preserves trusted sandbox protection', async () => {
   const base = await mkdtemp(join(tmpdir(), 'namespace-launch-plan-'))
   const platform = Object.getOwnPropertyDescriptor(process, 'platform')!, path = process.env.PATH
   try {
     const scratch = join(base, 'scratch'), inputs = join(base, 'inputs'), cache = join(base, 'cache')
     for (const directory of [scratch, inputs, cache]) await mkdir(directory)
-    // Executable discovery only; this stand-in is never executed.
+    // A repository-controlled PATH entry must never select the outer sandbox.
     await writeFile(join(base, 'bwrap'), '#!/bin/sh\nexit 99\n', { mode: 0o700 })
     process.env.PATH = base
     Object.defineProperty(process, 'platform', { ...platform, value: 'linux' })
+    const trusted = trustedExecutablePath('bwrap')
+    assert.notEqual(trusted, join(base, 'bwrap'))
+    if (!trusted) {
+      await assert.rejects(sandboxLaunch({ base, scratch, inputs, cache, library: base, protected: true }, process.execPath, [], 'generation'), { code: 'RUNTIME_MISSING' })
+      return
+    }
     const plan = await sandboxLaunch({ base, scratch, inputs, cache, library: base, protected: true }, process.execPath, [], 'generation')
+    assert.equal(plan.command, trusted)
+    assert.equal(plan.trustedExecutable, 'bwrap')
     assert.equal(plan.namespaceInfo, true)
     for (const flag of ['--unshare-all', '--die-with-parent', '--new-session']) assert.ok(plan.args.includes(flag))
     assert.equal(plan.args[plan.args.indexOf('--info-fd') + 1], '5')

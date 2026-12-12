@@ -73,7 +73,10 @@ Shared libraries linked by that runtime must remain installed (for example,
 Homebrew's `zstd` library); this is an embedded runtime, not a statically linked
 executable independent of all system libraries.
 Linux also requires Bubblewrap (`bwrap`) at build and runtime with
-user/PID/network namespaces enabled. No compiler or runtime is downloaded.
+user/PID/network namespaces enabled. The protected launcher accepts only
+root-owned, non-group/other-writable Bubblewrap installations under `/usr/bin`,
+`/bin`, or `/usr/local/bin`; inherited `PATH` entries are not used. No compiler
+or runtime is downloaded.
 
 The npm `postinstall` hook builds and checks the executable. Source/Git installs
 also build it after `prepare` has produced JavaScript. In a fresh DSH profile,

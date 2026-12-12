@@ -4,10 +4,14 @@ import { basename, delimiter, dirname, isAbsolute, join } from 'node:path'
 import { fail } from './contracts.js'
 import { networkFilter } from './seccomp.js'
 import { checkedDirectory } from './files.js'
+import { trustedExecutablePath } from '../../../lisp/process-identity.mjs'
 
 export interface SandboxLayout { base: string; scratch: string; inputs: string; cache: string; library: string; compiled?: string; runtimeExecutable?: string; workspace?: string; protected?: boolean }
-export interface Launch { command: string; args: string[]; env: NodeJS.ProcessEnv; cwd: string; seccompPath?: string; group?: boolean; namespaceInfo?: boolean; namespaceStartFd?: number }
+export interface Launch { command: string; args: string[]; env: NodeJS.ProcessEnv; cwd: string; seccompPath?: string; group?: boolean; namespaceInfo?: boolean; namespaceStartFd?: number; trustedExecutable?: 'bwrap' }
 const systemPaths = ['/opt/homebrew/bin', '/usr/local/bin', '/usr/bin', '/bin']
+function bubblewrapExecutable(): string {
+  return trustedExecutablePath('bwrap') ?? fail('RUNTIME_MISSING', '信頼できる bwrap が見つかりません。root が所有するシステムの Bubblewrap をインストールしてください。')
+}
 export async function executable(name: string): Promise<string> {
   if (/\p{Cc}/u.test(name)) fail('INVALID_EXECUTABLE', '実行ファイル名が不正です。')
   for (const path of isAbsolute(name) ? [name] : (process.env.PATH??systemPaths.join(delimiter)).split(delimiter).map(p => join(p, name))) {
@@ -67,9 +71,9 @@ export async function sandboxLaunch(layout: SandboxLayout, program: string, args
       try { await access(path); binds.push('--ro-bind', path, path) } catch { /* optional runtime directory */ }
     }
     const namespaceStartFd = 6
-    return { command: await executable('bwrap'), args: ['--unshare-all', '--die-with-parent', '--new-session', '--info-fd', '5', '--block-fd', String(namespaceStartFd), '--clearenv', ...Object.entries(env).flatMap(([k,v]) => ['--setenv', k, v]),
+    return { command: bubblewrapExecutable(), args: ['--unshare-all', '--die-with-parent', '--new-session', '--info-fd', '5', '--block-fd', String(namespaceStartFd), '--clearenv', ...Object.entries(env).flatMap(([k,v]) => ['--setenv', k, v]),
       ...binds, '--proc', '/proc', '--dev', '/dev', '--bind', layout.scratch, layout.scratch, '--bind', layout.cache, layout.cache,
-      '--seccomp', '4', '--chdir', cwd, '--', binary, ...args], env, cwd, seccompPath, namespaceInfo: true, namespaceStartFd }
+      '--seccomp', '4', '--chdir', cwd, '--', binary, ...args], env, cwd, seccompPath, namespaceInfo: true, namespaceStartFd, trustedExecutable: 'bwrap' }
   }
   return fail('UNSUPPORTED_OS', 'Common Lisp は macOS と Linux で利用できます。')
 }

@@ -112,10 +112,9 @@ test('package command without authority refuses before executable lookup or scra
 
 for (const boundary of ['sandbox', 'spawn'] as const) test(`package command rechecks authority before ${boundary}`, async t => {
   const f = await fixture(t); let checks = 0
-  // Resolve trusted OS executables without depending on package-manager or
-  // bwrap packaging. The authority callback rejects before either can execute.
+  // Resolve the package manager without depending on its real installation.
+  // The final authority callback rejects before trusted bwrap resolution.
   const bin = join(f.base, 'bin'); await mkdir(bin); await symlink('/usr/bin/true', join(bin, 'npm'))
-  if (process.platform === 'linux') await symlink('/usr/bin/true', join(bin, 'bwrap'))
   const previousPath = process.env.PATH
   process.env.PATH = bin
   try {

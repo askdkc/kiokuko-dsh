@@ -2,7 +2,8 @@
 // pipe. It stays outside the worker sandbox so arbitrary Lisp cannot disable it.
 import { spawn, execFileSync } from 'node:child_process'
 import { openSync, closeSync, writeSync, readFileSync } from 'node:fs'
-import { processIdentity, sameProcess } from './process-identity.mjs'
+import * as osIdentity from './process-identity.mjs'
+const { processIdentity, sameProcess } = osIdentity
 const launch = JSON.parse(process.argv[2])
 let child, closing = false, terminationSent = false
 let namespace, terminal, finishTimer, ownershipError = false
@@ -87,7 +88,25 @@ if (launch.namespaceInfo) {
     stdio.push('pipe')
   }
 }
-child = spawn(launch.command, launch.args, { cwd: launch.cwd, env: launch.env, stdio, detached: !!launch.group })
+let pinned
+if (launch.trustedExecutable !== undefined) {
+  if (process.platform !== 'linux' || launch.trustedExecutable !== 'bwrap') throw new Error('TRUSTED_EXECUTABLE_INVALID')
+  pinned = osIdentity.openTrustedExecutable?.(launch.trustedExecutable)
+  if (!pinned || pinned.path !== launch.command) throw new Error('TRUSTED_EXECUTABLE_CHANGED')
+}
+const executableFd = pinned ? Math.max(stdio.length, 7) : undefined
+if (executableFd !== undefined) {
+  while (stdio.length < executableFd) stdio.push('ignore')
+  // The child executes this already-verified inode; later path replacement
+  // cannot substitute code between the ownership checks and the outer spawn.
+  stdio.push(pinned.descriptor)
+}
+try {
+  child = spawn(executableFd === undefined ? launch.command : `/proc/self/fd/${executableFd}`, launch.args,
+    { cwd: launch.cwd, env: launch.env, stdio, detached: !!launch.group, ...(pinned ? { argv0: pinned.path } : {}) })
+} finally {
+  if (pinned) closeSync(pinned.descriptor)
+}
 if (filter !== undefined) closeSync(filter)
 if (launch.namespaceInfo) {
   const startGate = child.stdio[launch.namespaceStartFd]
