@@ -98,7 +98,7 @@ globalThis.fetch = async (_url, init) => {
 }
 try {
   for (const plugin of [llm, ...sessionServices, projection, systemPrompt, tools, agents, skills, commands, tokenMeter]) { if (plugin === tools) await mountNativeTools(ctx, tools, nativeRoot, fibers); else fibers.push(await ctx.plugin(plugin.default, plugin === systemPrompt ? { persona: '' } : undefined)) }
-  fibers.push(await ctx.plugin(loop.default, { agents: [] }))
+  fibers.push(await ctx.plugin(loop.default, {}))
   fibers.push(await ctx.plugin({ name: 'module-questions', apply(context) { context.provide('userQuestions', { async ask(request) { const question = request.questions[0]; questions.push(question.id); const scopeAnswer = answerFixtureScope(request); if (scopeAnswer) return scopeAnswer; if (question.id.startsWith('repository-learning:')) { assert.equal(question.options[1].label, '今回は保存しない'); return { answers: [{ id: question.id, selected: ['今回は保存しない'] }] } }; if (question.id.startsWith('task-startup:')) { const answer = answerTaskStartup(request, 'decision ON / Lisp OFF'); assert.ok(!startupQuestions.has(question.id), 'same packed startup question must not repeat'); startupQuestions.add(question.id); return answer }; if (question.id === 'taskType') return { answers: [{ id: question.id, selected: ['文章作成'] }] }; if (question.id.startsWith('coding-lisp-') || question.id.startsWith('lisp-early-')) return { answers: [{ id: question.id, selected: ['使わない'] }] }; if (question.id === 'execution-mode') return { answers: [{ id: question.id, selected: ['通常実行'] }] }; throw new Error('Unexpected packed question: '+question.id) } }) } }))
   // The pressure fixture advertises a 20k window; leave space for a usable
   // conversation and summary within that same model's budget.
