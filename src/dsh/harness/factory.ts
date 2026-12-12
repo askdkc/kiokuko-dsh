@@ -293,6 +293,11 @@ export class KiokukoHarnessAgent implements Agent {
             if(first&&!decision.messages.length)break
           } finally {this.claimedInputs=[]}
           first=false;this.session.append('step/start',{turn:this.turn,step:this.step})
+          // Recovery learns all pending calls from assistant/message, before dispatch starts.
+          const recovery = new ToolCallRecovery()
+          const stopRecovery = this.ctx.on('session/event', (session: Session, event: SessionEvent) => {
+            if (session === this.session) recovery.observe(event)
+          })
           try {
             const inputs = continuation && !steering.some(m => m.source.kind === 'user')
               ? [...decision.messages, continuation] : decision.messages
@@ -311,8 +316,17 @@ export class KiokukoHarnessAgent implements Agent {
             } else if (result === 'max-tokens' || typeof result === 'object') {
               reason = { kind: 'max-tokens' }
             }
+          } catch (error) {
+            for (const event of recovery.results()) {
+              this.session.append('tool/result', event.data, {
+                surfaceOp: 'append', ...(event.sourceEventSeqs ? { sourceEventSeqs: event.sourceEventSeqs } : {}),
+              })
+            }
+            throw error
+          } finally {
+            stopRecovery()
+            this.session.append('step/end',{turn:this.turn,step:this.step})
           }
-          finally { this.session.append('step/end',{turn:this.turn,step:this.step}) }
           if(!again&&!this.inbox.nextStep.length){await this.lifecycle.turnStopping({agent:this,turn:this.turn,signal});
             await this.dispatch.serial('agent/turn-stopping',{turn:this.turn,signal});signal.throwIfAborted()}
           again=again||this.inbox.nextStep.length>0
@@ -462,7 +476,6 @@ export class KiokukoHarnessAgent implements Agent {
     }
   }
   private async executeTool(call:ToolCallBlock,signal:AbortSignal,toolSet?:any,admittedTools?:ReadonlySet<string>) {
-    const recovery=new ToolCallRecovery();const off=this.ctx.on('session/event',(session:Session,event:SessionEvent)=>{if(session===this.session)recovery.observe(event)})
     let callSeq!:SessionSeq
     const record=(result:any)=>this.session.append('tool/result',{turn:this.turn,step:this.step,
       message:createToolResultMessage({callId:call.id,content:result.content??[],isError:result.isError===true}),
@@ -509,10 +522,9 @@ export class KiokukoHarnessAgent implements Agent {
       const partial=(error as {partial?:{results?:{callId:string;result:unknown}[]}})?.partial
       const confirmed=partial?.results?.find(result=>result.callId===call.id)
       if(confirmed)record(confirmed.result)
-      for(const event of recovery.results())this.session.append('tool/result',event.data,{surfaceOp:'append',...(event.sourceEventSeqs?{sourceEventSeqs:event.sourceEventSeqs}:{})})
       this.audit('tool',signal.aborted?'cancel':'error',call.id)
       throw error
-    } finally { off() }
+    }
   }
   async stopForDisposal() { this.disposed=true;this.abort?.abort({kind:'disposed'});this.inbox.clear();await this.whenIdle() }
   reportDisposalFailure(error:Error) { agentEvents(this.ownerCtx,this).emit('agent/error',{turn:this.turn,step:this.step,error}) }
