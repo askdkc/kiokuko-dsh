@@ -1,13 +1,13 @@
 import { assertRelativeClosure } from './package-relative-closure.mjs'
 import { consumerInstallEnvironment } from './pack-install-environment.mjs'
 import { selectedDshRuntime } from './dsh-fixture-identity.mjs'
-import { resolveGuardrail } from './guardrail-artifacts.mjs'
+import { openGuardrail } from './guardrail-artifacts.mjs'
 import { completeVerification } from './verification-completion.mjs';
 import { observeProcess, processDiagnostic } from './verification-diagnostics.mjs'
 import { access, mkdir, mkdtemp, readFile, readdir, realpath, rm, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { execFile } from 'node:child_process'
+import { execFile, spawnSync } from 'node:child_process'
 import { promisify } from 'node:util'
 import { Script } from 'node:vm'
 import { satisfies, valid, validRange } from 'semver'
@@ -288,10 +288,15 @@ async function createAndSmokeTestTarball() {
   await exec('tar', ['-xzf', tarball, '-C', extractRoot])
   const extractedRoot = join(extractRoot, 'package')
   // Resolve from the extracted package before dependencies can conceal missing runtime assets.
-  const guardrail = resolveGuardrail(extractedRoot)
-  const native = await exec(guardrail.binary, ['--version'], { cwd: extractRoot, env: { PATH: '', HOME: work }, timeout: 10_000 })
-  if (native.stdout.trim() !== `kiokuko-guardrail ${guardrail.version}`) throw new Error('Packed guardrail version mismatch')
-  await exec(guardrail.binary, ['validate', guardrail.protocol], { cwd: extractRoot, env: { PATH: '', HOME: work }, timeout: 10_000 })
+  const guardrail = openGuardrail(extractedRoot)
+  try {
+    const descriptor=process.platform==='linux'?'/proc/self/fd/':'/dev/fd/'
+    const invoke=args=>spawnSync(`${descriptor}3`,args,{cwd:extractRoot,env:{PATH:'',HOME:work},timeout:10_000,encoding:'utf8',stdio:['ignore','pipe','pipe',guardrail.binaryFd,guardrail.protocolFd]})
+    const native = invoke(['--version'])
+    if (native.status!==0 || native.stdout.trim() !== `kiokuko-guardrail ${guardrail.version}`) throw new Error(`Packed guardrail version mismatch: ${native.stderr}`)
+    const validation=invoke(['validate',`${descriptor}4`])
+    if(validation.status!==0)throw new Error(`Packed guardrail protocol rejected: ${validation.stderr}`)
+  } finally {guardrail.close()}
   // Import the packed private readers before development dependencies can satisfy a leaked import.
   await exec(process.execPath, ['--input-type=module', '--eval',
     `await import(${JSON.stringify(join(extractedRoot, 'dist/dsh/legacy-session-codecs.js'))})`], {

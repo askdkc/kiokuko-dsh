@@ -41,15 +41,16 @@ export class LispSupervisor {
       throw new LispError('WORKER_LIMIT', 'Lisp の起動枠はすべて使用中です。既存の worker と状態は保持します。')
     this.#children.set(owner, undefined)
     let worker: LispWorker | undefined
+    let installed: Awaited<ReturnType<typeof installedLispRuntime>> = undefined
     try {
-      const installed = await installedLispRuntime(this.library)
+      installed = await installedLispRuntime(this.library)
       const compiled = installed ?? await this.#compiled.ensure(assignment.signal, status => assignment.compilation?.(status))
       if (installed) assignment.compilation?.({ state: 'ready', key: installed.key, reused: true, prepareMs: installed.prepareMs })
       assignment.assertCurrent()
       const base = await mkdtemp(join(this.dataRoot, 'w-'))
       const layout = await prepareLayout(base, this.library)
       layout.compiled = compiled.path
-      if (installed) layout.runtimeExecutable = installed.executable
+      if (installed) { layout.runtimeExecutable = installed.executable; layout.runtimeDescriptor = installed.descriptor }
       if (assignment.workspace) layout.workspace = assignment.workspace
       layout.protected = true
       assignment.assertCurrent()
@@ -73,7 +74,7 @@ export class LispSupervisor {
         // Keep the exact child even when startup or termination is unconfirmed.
         this.#children.set(owner, worker)
         await this.stop(worker)
-      } else this.#children.delete(owner)
+      } else { this.#children.delete(owner); await installed?.descriptor.close() }
       throw error
     }
   }

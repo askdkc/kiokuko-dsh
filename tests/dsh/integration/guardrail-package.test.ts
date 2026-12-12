@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { chmodSync, cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { chmodSync, cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { createHash } from 'node:crypto'
 import { spawnSync } from 'node:child_process'
 import { tmpdir } from 'node:os'
@@ -21,7 +21,7 @@ test('guardrail shipping contract verifies bundled bytes and fails closed before
   assert.ok(packageMetadata.files.includes('scripts/guardrail-artifacts.d.mts'))
   assert.equal(packageMetadata.scripts['verify:guardrail'], 'node scripts/guardrail-artifacts.mjs --verify-bundled')
   assert.equal(packageMetadata.scripts['check:guardrail'], 'node scripts/guardrail-artifacts.mjs --check-host')
-  const { resolveGuardrail } = await import('../../../scripts/guardrail-artifacts.mjs')
+  const { resolveGuardrail, openGuardrail } = await import('../../../scripts/guardrail-artifacts.mjs')
   const manifest = readJson(join(root, 'guardrail/manifest.json'))
   assert.equal(packageMetadata.guardrail.manifestSha256, sha(readFileSync(join(root, 'guardrail/manifest.json'))))
   assert.deepEqual(Object.keys(manifest.targets), ['x86_64-unknown-linux-musl', 'aarch64-unknown-linux-musl', 'aarch64-apple-darwin'])
@@ -202,6 +202,18 @@ test('guardrail shipping contract verifies bundled bytes and fails closed before
         assert.equal(validated.status, 0, validated.stderr)
       }
       assert.equal(existsSync(join(directory, 'target')), false)
+    })
+  })
+  await t.test('retained engine and protocol descriptors ignore replaced package pathnames', () => {
+    if (process.platform !== 'linux' || process.arch !== 'x64') { t.diagnostic('Current host cannot execute the Linux x64 artifact.'); return }
+    fixture(directory => {
+      const opened=openGuardrail(directory,host)
+      try {
+        renameSync(opened.binary,`${opened.binary}.verified`);writeFileSync(opened.binary,'replacement',{mode:0o755})
+        renameSync(opened.protocol,`${opened.protocol}.verified`);writeFileSync(opened.protocol,'replacement')
+        const validated=spawnSync('/proc/self/fd/3',['validate','/proc/self/fd/4'],{encoding:'utf8',env:{PATH:'',HOME:directory},timeout:5_000,stdio:['ignore','pipe','pipe',opened.binaryFd,opened.protocolFd]})
+        assert.equal(validated.status,0,validated.stderr)
+      } finally {opened.close()}
     })
   })
   await t.test('isolated package engine accepts schema2 GREEN and rejects invalid evidence', () => {

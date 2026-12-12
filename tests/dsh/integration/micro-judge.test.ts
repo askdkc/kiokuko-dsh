@@ -2,14 +2,17 @@ import { DecisionService } from '../../../src/dsh/decisions/service.js'
 import { TypedDecisionsConfig } from '../../../src/dsh/decisions/config.js'
 import assert from 'node:assert/strict'
 import test from 'node:test'
+import childProcess from 'node:child_process'
+import fs, { existsSync } from 'node:fs'
+import { syncBuiltinESMExports } from 'node:module'
 import { mkdtemp, mkdir, writeFile, rm, readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { createHash } from 'node:crypto'
-import { existsSync } from 'node:fs'
 import { setImmediate } from 'node:timers/promises'
 import {
   encodeFiniteDomain,
+  MICRO_JUDGE_VERSION,
   runMicroJudge,
   type FiniteDomainProblem,
 } from '../../../src/dsh/decisions/micro-judge.js'
@@ -124,6 +127,25 @@ test('corrupt executable is rejected before spawning', async (t) => {
   assert.equal(result.state, 'unavailable')
   if (result.state === 'unavailable')
     assert.equal(result.reason, 'artifact_mismatch')
+})
+test('verified micro-judge descriptor survives a pathname replacement before spawn', async (t) => {
+  if (!['linux-x64','linux-arm64','darwin-arm64'].includes(`${process.platform}-${process.arch}`)) return
+  const root = await mkdtemp(join(tmpdir(), 'fd-replaced-'))
+  t.after(() => rm(root, { recursive: true, force: true }))
+  const file = `${process.platform}-${process.arch}/kiokuko-micro-judge`, executable=join(root,file), replacement=join(root,'replacement'),marker=join(root,'replacement-ran')
+  await mkdir(join(root, `${process.platform}-${process.arch}`))
+  const response=`let s='';for await(const chunk of process.stdin)s+=chunk;const f=s.trimEnd().split(String.fromCharCode(9));console.log(JSON.stringify({version:'kiokuko-fd-v1',inputId:f[1],inputDigest:f[2],complete:true,status:'entailed',solutions:1,truth:1,nodes:1,work:1,elapsedMicros:1,peakRssBytes:null}))`
+  const originalScript=`#!${process.execPath}\n${response}\n`,replacementScript=`#!${process.execPath}\nrequire('node:fs').writeFileSync(${JSON.stringify(marker)},'ran');${response}\n`
+  await writeFile(executable,originalScript,{mode:0o755});await writeFile(replacement,replacementScript,{mode:0o755})
+  await writeFile(join(root,'manifest.json'),JSON.stringify({version:MICRO_JUDGE_VERSION,artifacts:[{file,platform:process.platform,arch:process.arch,bytes:Buffer.byteLength(originalScript),sha256:hash(originalScript),nativeVerified:false}]}))
+  const originalSpawn=childProcess.spawn
+  childProcess.spawn=((command:any,args:any,options:any)=>{fs.renameSync(replacement,executable);return originalSpawn(command,args,options)}) as typeof childProcess.spawn
+  syncBuiltinESMExports()
+  try {
+    const result=await runMicroJudge(problem,hash('descriptor-race'),signal(),{artifactRoot:root})
+    assert.equal(result.state,'available','the opened original inode, not the replacement pathname, must answer')
+    assert.equal(existsSync(marker),false,'the replacement executable must never run')
+  } finally {childProcess.spawn=originalSpawn;syncBuiltinESMExports()}
 })
 // These are deliberately required by the native Rust acceptance invocation, never skipped as proof.
 if (process.env.KIOKUKO_REQUIRE_MICRO_JUDGE === '1') {

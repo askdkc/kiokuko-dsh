@@ -51,6 +51,10 @@ async function denied(work: () => Promise<any>, pattern: RegExp) {
   catch (error) { assert.match(String(error), pattern); return }
   assert.match(value?.receipt?.error ?? '', pattern, 'The effect must fail closed')
 }
+function protocolSupervisorSpawn(args:any[]):boolean {
+  try {const launch=JSON.parse(args[1]?.[1]);return launch?.protocol===true&&launch?.report===true}
+  catch{return false}
+}
 
 test('actual Rust RED opens one multi-file unit; frozen tests, GREEN and restart preserve non-replay', async () => {
   const f = await fixture()
@@ -154,18 +158,19 @@ test('a same-scope amendment cannot broaden the previously admitted editable uni
 })
 
 for(const asset of ['guardrail/node-runner.mjs','lisp/supervisor.mjs'])test(`runtime identity remains pinned across RED and GREEN: ${asset}`,async()=>{
-  const f=await fixture(),original=fs.readFileSync
+  const f=await fixture(),original=fs.readSync,originalOpen=fs.openSync,changed=new Set<number>()
   try {
     f.bind();await f.red()
     await f.execute('kioku_write',{path:'src/a.mjs',content:'export const a=1;\n'},'edit-a')
     await f.execute('kioku_write',{path:'src/b.mjs',content:'export const b=1;\n'},'edit-b')
-    fs.readFileSync=((file:any,...args:any[])=>{const result=(original as any)(file,...args);return typeof file==='string'&&file.endsWith(asset)?(Buffer.isBuffer(result)?Buffer.concat([result,Buffer.from('\n// changed observed runtime')]):result+'\n// changed observed runtime'):result}) as typeof fs.readFileSync
+    fs.openSync=((file:any,...args:any[])=>{const descriptor=(originalOpen as any)(file,...args);if(typeof file==='string'&&file.endsWith(asset))changed.add(descriptor);return descriptor}) as typeof fs.openSync
+    fs.readSync=((descriptor:any,buffer:any,...args:any[])=>{const count=(original as any)(descriptor,buffer,...args);if(changed.has(descriptor)&&count>0)buffer[args[0]]^=1;return count}) as typeof fs.readSync
     syncBuiltinESMExports()
     const result=await f.execute('kioku_exec',{command:f.command},'changed-runtime').catch(error=>({rejection:String(error)}))
     assert.notEqual(result.receipt?.processStarted,true,'Runtime change must be rejected before GREEN starts')
     assert.match(result.receipt?.error??result.rejection??'',/runtime/i)
     assert.notEqual(f.phase(),'report')
-  } finally {fs.readFileSync=original;syncBuiltinESMExports();await f.close()}
+  } finally {fs.readSync=original;fs.openSync=originalOpen;syncBuiltinESMExports();await f.close()}
 })
 
 test('second-connection cancellation during launch preparation prevents the selected test process',async()=>{
@@ -210,7 +215,7 @@ test('a SQLite commit retry cannot repeat a launched selected-test process',asyn
     await f.execute('kioku_write',{path:'src/b.mjs',content:'export const b=1;\n'},'edit-b')
     childProcess.spawn=((...args:any[])=>{
       const child=(originalSpawn as any)(...args)
-      if(Array.isArray(args[1])&&String(args[1][0]).endsWith('/lisp/supervisor.mjs')){launches++;children.push(child)}
+      if(protocolSupervisorSpawn(args)){launches++;children.push(child)}
       return child
     }) as typeof childProcess.spawn;syncBuiltinESMExports()
     f.db.exec=(sql:string)=>{
@@ -328,7 +333,7 @@ test('protocol cancellation retains observed process stop without granting RED',
     f.bind();await f.execute('kioku_write',{path:'tests/unit.test.mjs',content:failingTest},'cancel-tests')
     childProcess.spawn=((...args:any[])=>{
       const child=(original as any)(...args)
-      if(Array.isArray(args[1])&&String(args[1][0]).endsWith('/lisp/supervisor.mjs'))child.stdio[4]?.on('data',(chunk:Buffer)=>{if(chunk.toString().includes('"processStarted":true'))abort.abort()})
+      if(protocolSupervisorSpawn(args))child.stdio[4]?.on('data',(chunk:Buffer)=>{if(chunk.toString().includes('"processStarted":true'))abort.abort()})
       return child
     }) as typeof childProcess.spawn;syncBuiltinESMExports()
     const result=await f.execute('kioku_exec',{command:f.command},'cancel-protocol',abort.signal)

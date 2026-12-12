@@ -1,24 +1,67 @@
-import { spawn, execFile } from 'node:child_process'
-import { promisify } from 'node:util'
-import { readFileSync, mkdtempSync, mkdirSync, rmSync } from 'node:fs'
+import { spawn } from 'node:child_process'
+import { constants, closeSync, fstatSync, openSync, readSync, mkdtempSync, mkdirSync, rmSync } from 'node:fs'
 import { mkdtemp, writeFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { resolveGuardrail } from '../../../scripts/guardrail-artifacts.mjs'
+import { openGuardrail } from '../../../scripts/guardrail-artifacts.mjs'
 import { canonicalContentHash } from '../../serialization/validate.js'
 import { observeProcessResult, type HostProcessResult } from '../execution-result.js'
+import { inheritedDescriptorPath } from '../inherited-descriptor.js'
 import { registerStructuredObservation, markUncertainProtocolResult, sha } from './evidence.js'
 import { PROTOCOL_ISSUER, type ProtocolObservation, type ProtocolReceipt, type ProtocolState } from './contracts.js'
-const exec = promisify(execFile)
 const environmentTemplate = {PATH:'<host-node-directory>:/usr/local/bin:/usr/bin:/bin',LANG:'C.UTF-8',TZ:'UTC',HOME:'<fresh-private>/home',TMPDIR:'<fresh-private>/tmp',XDG_CONFIG_HOME:'<fresh-private>/config',XDG_CACHE_HOME:'<fresh-private>/cache'}
 const packageRoot = fileURLToPath(new URL('../../../', import.meta.url))
-export function protocolRuntime() {
-  const engine = resolveGuardrail(packageRoot)
+function openRuntimeFile(file: string, maximum: number, executable = false) {
+  const fd=openSync(file,constants.O_RDONLY|(constants.O_NOFOLLOW??0)|(constants.O_NONBLOCK??0))
+  try {
+    const stat=fstatSync(fd)
+    if(!stat.isFile()||stat.size<=0||stat.size>maximum||executable&&(stat.mode&0o111)===0)throw Error(`Invalid protocol runtime file: ${file}`)
+    const bytes=Buffer.alloc(stat.size);let offset=0
+    while(offset<bytes.length){const count=readSync(fd,bytes,offset,bytes.length-offset,offset);if(!count)break;offset+=count}
+    if(offset!==stat.size)throw Error(`Protocol runtime file changed while reading: ${file}`)
+    return {fd,digest:sha(bytes)}
+  } catch(error){closeSync(fd);throw error}
+}
+function openProtocolRuntime() {
+  const engine = openGuardrail(packageRoot)
   const runner = path.join(packageRoot, 'guardrail/node-runner.mjs')
   const supervisor=path.join(packageRoot,'lisp/supervisor.mjs')
-  const runtimeDigest = canonicalContentHash({supervisor:sha(readFileSync(supervisor)),node:sha(readFileSync(process.execPath)),version:process.version,platform:process.platform,arch:process.arch,engine:engine.engineDigest,protocol:engine.protocolFileDigest,runner:sha(readFileSync(runner)),environment:environmentTemplate})
-  return {...engine,runner,supervisor,runtimeDigest}
+  const opened:{fd:number}[]=[]
+  try {
+    const runnerFile=openRuntimeFile(runner,256*1024);opened.push(runnerFile)
+    const supervisorFile=openRuntimeFile(supervisor,256*1024);opened.push(supervisorFile)
+    const nodeFile=openRuntimeFile(process.execPath,256*1024*1024,true);opened.push(nodeFile)
+    const runtimeDigest = canonicalContentHash({supervisor:supervisorFile.digest,node:nodeFile.digest,version:process.version,platform:process.platform,arch:process.arch,engine:engine.engineDigest,protocol:engine.protocolFileDigest,runner:runnerFile.digest,environment:environmentTemplate})
+    let closed=false
+    return {...engine,runner,supervisor,runtimeDigest,descriptors:{engine:engine.binaryFd,protocol:engine.protocolFd,runner:runnerFile.fd,supervisor:supervisorFile.fd,node:nodeFile.fd},close(){if(closed)return;closed=true;engine.close();for(const file of opened)closeSync(file.fd)}}
+  } catch(error){for(const file of opened)closeSync(file.fd);engine.close();throw error}
+}
+export function protocolRuntime() {
+  const runtime=openProtocolRuntime()
+  try {
+    const {descriptors:_descriptors,close:_close,binaryFd:_binaryFd,protocolFd:_protocolFd,...identity}=runtime
+    return identity
+  } finally {runtime.close()}
+}
+function runEngine(runtime:ReturnType<typeof openProtocolRuntime>,args:string[],options:{cwd:string;env:NodeJS.ProcessEnv;timeout:number;maxBuffer:number;signal?:AbortSignal}) {
+  return new Promise<{stdout:string}>((resolve,reject)=>{
+    let stdout=Buffer.alloc(0),stderr=Buffer.alloc(0),failure:Error|undefined,settled=false
+    const child=spawn(inheritedDescriptorPath(3),args,{cwd:options.cwd,env:options.env,windowsHide:true,...(options.signal?{signal:options.signal}:{}),stdio:['ignore','pipe','pipe',runtime.descriptors.engine,runtime.descriptors.protocol]})
+    const stop=(error:Error)=>{failure??=error;child.kill('SIGKILL')}
+    const timer=setTimeout(()=>stop(Error('Protocol engine timed out')),options.timeout)
+    const collect=(target:'stdout'|'stderr',chunk:Buffer)=>{
+      if(target==='stdout')stdout=Buffer.concat([stdout,chunk]);else stderr=Buffer.concat([stderr,chunk])
+      if((target==='stdout'?stdout:stderr).length>options.maxBuffer)stop(Error('Protocol engine output exceeded maxBuffer'))
+    }
+    child.stdout.on('data',(chunk:Buffer)=>collect('stdout',chunk));child.stderr.on('data',(chunk:Buffer)=>collect('stderr',chunk))
+    child.once('error',error=>{if(settled)return;settled=true;clearTimeout(timer);reject(error)})
+    child.once('close',(code,signal)=>{
+      if(settled)return;settled=true;clearTimeout(timer)
+      if(!failure&&code===0)return resolve({stdout:stdout.toString('utf8')})
+      reject(Object.assign(failure??Error(`Protocol engine exited with ${code??signal}`),{code,stdout:stdout.toString('utf8'),stderr:stderr.toString('utf8')}))
+    })
+  })
 }
 function flat(output: string, tag: string): Record<string, string | number | boolean> {
   if (output.length > 8192 || !output.trim().startsWith(`(${tag} `)) throw Error('Malformed bounded engine response')
@@ -47,43 +90,48 @@ export function serializeProtocolEvidence(state: ProtocolState, receipt: Protoco
   return `(evidence :schema 2 :authority "kiokuko-dsh" :issuer ${quote(PROTOCOL_ISSUER)} :task ${quote(state.lease.taskId)} :revision ${state.lease.revision} ${generations} :scope ${quote(snapshot.scope)} :collector (:version ${snapshot.version} :complete ${snapshot.complete?'t':'nil'} :count ${snapshot.count} :unresolved ${snapshot.unresolved} :digest ${quote(snapshot.digest)}) :executions (${executions.join(' ')}) ${fields} :model-provider "none" :model-name "none" :model-parameters ${quote(empty)} :transcript ${quote(empty)} :artifacts (${artifacts.join(' ')}))\n`
 }
 export async function checkProtocol(state: ProtocolState, receipt: ProtocolReceipt, phase: 'verify-red' | 'verify-green' | 'report', signal?: AbortSignal): Promise<boolean> {
-  const runtime=protocolRuntime()
-  if(runtime.runtimeDigest!==receipt.runtimeDigest||runtime.runtimeDigest!==state.runtimeDigest)throw Error('Protocol runtime changed; rebind the unit')
-  const captured=serializeProtocolEvidence(state,receipt,phase)
-  const directory=await mkdtemp(path.join(tmpdir(),'kiokuko-guardrail-'))
+  const runtime=openProtocolRuntime()
   try {
-    const evidence=path.join(directory,'evidence.lisp');await writeFile(evidence,captured,{mode:0o600})
-    const options={cwd:directory,env:{LANG:'C.UTF-8'},timeout:10_000,maxBuffer:16_384,...(signal?{signal}:{})}
-    const validation=flat((await exec(runtime.binary,['validate',runtime.protocol],options)).stdout,'protocol')
-    let output:string,exit=0
-    try{output=(await exec(runtime.binary,['check',runtime.protocol,phase,evidence],options)).stdout}
-    catch(error){const failure=error as {code?:unknown;stdout?:unknown};if(failure.code!==3||typeof failure.stdout!=='string')throw Error(`Protocol engine unavailable or rejected bounded input: ${String(error)}`);exit=3;output=failure.stdout}
-    const result=flat(output,'decision')
-    const expected=[':allow',':phase',':next',':task',':authority-revision',':issuer',':protocol-sha256',':evidence-sha256',':engine-version',':engine-sha256'].sort()
-    if(JSON.stringify(Object.keys(result).sort())!==JSON.stringify(expected)||result[':allow']!==(exit===0)||result[':phase']!==phase||result[':task']!==state.lease.taskId||result[':authority-revision']!==state.lease.revision||result[':issuer']!==PROTOCOL_ISSUER||result[':protocol-sha256']!==validation[':protocol-sha256']||result[':evidence-sha256']!==sha(captured)||result[':engine-sha256']!==runtime.engineDigest||result[':engine-version']!==runtime.version)throw Error('Protocol decision does not bind the captured authority and inputs')
-    const expectedNext=phase==='verify-red'?(exit===0?'implement':'write-tests'):phase==='verify-green'?(exit===0?'report':'implement'):':done'
-    if(result[':next']!==expectedNext)throw Error('Unexpected protocol transition')
-    return exit===0
-  } finally { await rm(directory,{recursive:true,force:true}) }
+    if(runtime.runtimeDigest!==receipt.runtimeDigest||runtime.runtimeDigest!==state.runtimeDigest)throw Error('Protocol runtime changed; rebind the unit')
+    const captured=serializeProtocolEvidence(state,receipt,phase)
+    const directory=await mkdtemp(path.join(tmpdir(),'kiokuko-guardrail-'))
+    try {
+      const evidence=path.join(directory,'evidence.lisp');await writeFile(evidence,captured,{mode:0o600})
+      const options={cwd:directory,env:{LANG:'C.UTF-8'},timeout:10_000,maxBuffer:16_384,...(signal?{signal}:{})}
+      const protocol=inheritedDescriptorPath(4)
+      const validation=flat((await runEngine(runtime,['validate',protocol],options)).stdout,'protocol')
+      let output:string,exit=0
+      try{output=(await runEngine(runtime,['check',protocol,phase,evidence],options)).stdout}
+      catch(error){const failure=error as {code?:unknown;stdout?:unknown};if(failure.code!==3||typeof failure.stdout!=='string')throw Error(`Protocol engine unavailable or rejected bounded input: ${String(error)}`);exit=3;output=failure.stdout}
+      const result=flat(output,'decision')
+      const expected=[':allow',':phase',':next',':task',':authority-revision',':issuer',':protocol-sha256',':evidence-sha256',':engine-version',':engine-sha256'].sort()
+      if(JSON.stringify(Object.keys(result).sort())!==JSON.stringify(expected)||result[':allow']!==(exit===0)||result[':phase']!==phase||result[':task']!==state.lease.taskId||result[':authority-revision']!==state.lease.revision||result[':issuer']!==PROTOCOL_ISSUER||result[':protocol-sha256']!==validation[':protocol-sha256']||result[':evidence-sha256']!==sha(captured)||result[':engine-sha256']!==runtime.engineDigest||result[':engine-version']!==runtime.version)throw Error('Protocol decision does not bind the captured authority and inputs')
+      const expectedNext=phase==='verify-red'?(exit===0?'implement':'write-tests'):phase==='verify-green'?(exit===0?'report':'implement'):':done'
+      if(result[':next']!==expectedNext)throw Error('Unexpected protocol transition')
+      return exit===0
+    } finally { await rm(directory,{recursive:true,force:true}) }
+  } finally {runtime.close()}
 }
 /** The enrolled path uses this exact host runner, never caller stdout as proof. */
 export function runProtocolTests(state: ProtocolState, operationId: string, signal: AbortSignal, timeoutMs:number,onStarted:(()=>void)|undefined, authorizeLaunch:(launch:()=>ReturnType<typeof spawn>)=>ReturnType<typeof spawn>): Promise<HostProcessResult> {
-  const runtime=protocolRuntime(), supervisor=runtime.supervisor
-  if(runtime.runtimeDigest!==state.runtimeDigest)throw Error('Protocol runtime changed; rebind the unit')
-  signal.throwIfAborted()
+  const runtime=openProtocolRuntime()
+  if(runtime.runtimeDigest!==state.runtimeDigest){runtime.close();throw Error('Protocol runtime changed; rebind the unit')}
+  try {signal.throwIfAborted()} catch(error){runtime.close();throw error}
   return new Promise(resolve=>{
     const directory=mkdtempSync(path.join(tmpdir(),'kiokuko-protocol-env-'))
     const env={PATH:path.dirname(process.execPath)+':/usr/local/bin:/usr/bin:/bin',LANG:'C.UTF-8',TZ:'UTC',HOME:path.join(directory,'home'),TMPDIR:path.join(directory,'tmp'),XDG_CONFIG_HOME:path.join(directory,'config'),XDG_CACHE_HOME:path.join(directory,'cache')}
     for(const key of ['HOME','TMPDIR','XDG_CONFIG_HOME','XDG_CACHE_HOME'] as const)mkdirSync(env[key],{mode:0o700})
     const environmentDigest=canonicalContentHash(env)
     const input={files:state.recipe.testPaths.map(file=>path.join(state.lease.repositoryRoot,file)),operationId,runtimeDigest:runtime.runtimeDigest,environmentDigest,timeoutMs}
-    const launch={command:process.execPath,args:[runtime.runner,JSON.stringify(input)],cwd:state.cwd,group:process.platform!=='win32',protocol:true,report:true}
+    const node=inheritedDescriptorPath(5),runner=inheritedDescriptorPath(7)
+    const launch={command:node,args:[runner,JSON.stringify(input)],cwd:state.cwd,group:process.platform!=='win32',protocol:true,report:true,inheritedFds:[5,7]}
     let spawned:ReturnType<typeof spawn>|undefined,launchError=''
-    try { authorizeLaunch(()=>{spawned=spawn(process.execPath,[supervisor,JSON.stringify(launch)],{cwd:state.cwd,env,stdio:['pipe','pipe','pipe','pipe','pipe']});return spawned}) }
+    try { authorizeLaunch(()=>{spawned=spawn(node,[inheritedDescriptorPath(6),JSON.stringify(launch)],{cwd:state.cwd,env,stdio:['pipe','pipe','pipe','pipe','pipe',runtime.descriptors.node,runtime.descriptors.supervisor,runtime.descriptors.runner]});return spawned}) }
     catch(error){
       if(!spawned){rmSync(directory,{recursive:true,force:true});throw error}
       launchError=`Protocol launch transaction outcome is uncertain: ${String(error)}`
     }
+    finally {runtime.close()}
     const child=spawned!
     let terminal='',channel='',output='',timedOut=false,capped=false,error=launchError,started=!!launchError
     if(launchError)onStarted?.()

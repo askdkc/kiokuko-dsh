@@ -17,6 +17,7 @@ if (optional && process.env.CI === 'true' && process.env.KIOKUKO_CI_DEFER_PREPAR
     const runtime = await buildInstalledLisp(join(root, 'lisp'), process.env.KIOKUKO_LISP_SBCL ?? 'sbcl')
     // prepare can run under npm pack --json; leave stdout for its JSON result.
     console.error(`Standalone Lisp executable ${runtime.reused ? 'verified' : 'built'} (${process.platform}/${process.arch}). Runtime use does not require external SBCL.`)
+    await runtime.descriptor.close()
   } catch (error) {
     const unavailable = ['RUNTIME_MISSING', 'UNSUPPORTED_OS'].includes(error?.code)
     console.error(`Lisp executable build ${optional && unavailable ? 'unavailable' : 'failed'}: ${error?.message ?? error}`)

@@ -1,4 +1,4 @@
-import { constants, closeSync, fstatSync, lstatSync, openSync, readFileSync, readdirSync, existsSync, realpathSync } from 'node:fs'
+import { constants, closeSync, fstatSync, lstatSync, openSync, readFileSync, readSync, readdirSync, existsSync, realpathSync } from 'node:fs'
 import { createHash } from 'node:crypto'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -123,6 +123,37 @@ export function resolveGuardrail(root, options = {}) {
   const protocol = regularBytes(root, index.protocol.path, 256 * 1024)
   matches(protocol, index.protocol, 'protocol'); matches(protocol, release.artifacts?.['protocols/coding-routine.lisp'], 'release protocol')
   return { binary: join(root, entry.binary), protocol: join(root, index.protocol.path), engineDigest: digest(binary), protocolFileDigest: digest(protocol), manifestDigest, version: index.version, target }
+}
+
+/** Retain the exact verified engine and protocol inodes for descriptor-backed execution. */
+export function openGuardrail(root, options = {}) {
+  const resolved = resolveGuardrail(root, options)
+  const retained = (path, expected, maximum, executable, label) => {
+    const fd = openSync(path, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0))
+    try {
+      const stat = fstatSync(fd)
+      if (!stat.isFile() || stat.size <= 0 || stat.size > maximum) fail(`invalid artifact size: ${label}`)
+      if (executable && (stat.mode & 0o111) === 0) fail(`artifact is not executable: ${label}`)
+      const bytes = Buffer.alloc(stat.size);let offset=0
+      while(offset<bytes.length){const count=readSync(fd,bytes,offset,bytes.length-offset,offset);if(!count)break;offset+=count}
+      if (offset !== stat.size || digest(bytes) !== expected) fail(`retained artifact identity mismatch: ${label}`)
+      return fd
+    } catch (error) { closeSync(fd); throw error }
+  }
+  let binaryFd, protocolFd
+  try {
+    binaryFd = retained(resolved.binary, resolved.engineDigest, 16 * 1024 * 1024, true, 'engine')
+    protocolFd = retained(resolved.protocol, resolved.protocolFileDigest, 256 * 1024, false, 'protocol')
+    let closed = false
+    return { ...resolved, binaryFd, protocolFd, close() {
+      if (closed) return
+      closed = true; closeSync(binaryFd); closeSync(protocolFd)
+    } }
+  } catch (error) {
+    if (binaryFd !== undefined) closeSync(binaryFd)
+    if (protocolFd !== undefined) closeSync(protocolFd)
+    throw error
+  }
 }
 
 /** Repository-only source check. Packaged consumers deliberately do not carry Rust source. */
