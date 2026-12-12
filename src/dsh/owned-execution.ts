@@ -1,13 +1,12 @@
 import { ManagedOperationJournal } from './managed-operation-journal.js'
 import { runManagedOperation, currentManagedOperation, observeManagedResult, mirrorManagedParent, managedAdmissionDenied, ManagedDispatchDenied } from './managed-operation-runner.js'
-import { renameSync, openSync, closeSync, writeFileSync, fsyncSync, fchmodSync, rmSync, statSync } from 'node:fs'
 import { readProtocol, assertProtocolRoute, reserveProtocolFile, applyProtocolFile, withProtocolEffect, reserveProtocolTest, authorizeProtocolTest, finishProtocolTest } from './guardrail/service.js'
 import { runProtocolTests } from './guardrail/engine.js'
 import { retainProtocolResult, protocolReceiptUncertain } from './guardrail/evidence.js'
 import { recordOwnedCompletionObservation } from './owned-completion-evidence.js'
 import { spawn } from 'node:child_process'
-import { createHash, randomUUID } from 'node:crypto'
-import { readFile, open, rename, mkdir, rm, realpath, stat } from 'node:fs/promises'
+import { createHash } from 'node:crypto'
+import { readFile, realpath } from 'node:fs/promises'
 import path from 'node:path'
 import {fileURLToPath} from 'node:url'
 import * as z from 'zod/v4'
@@ -30,6 +29,7 @@ import type { SqliteDatabase } from '../db/adapter.js'
 import { withImmediateTransaction } from '../db/transaction.js'
 import { TASK_AUTHORITY, authorizeTaskLease, readTaskSnapshot, type TaskLease, type TaskAuthorityExecution } from './task-state.js'
 import { captureExecutionTaskLease, withTaskAuthority, currentTaskAuthority, hasNoTaskAuthority, withNoTaskAuthority } from './task-authority-context.js'
+import { DescriptorFile, type DescriptorFileSnapshot } from './descriptor-file.js'
 
 export interface ExecutionIdentity extends MemoryApplicationIdentity { generation: string; agent: any; workflowSessionId?: string;
   requestIntent?: RequestIntentDecision | undefined; requestIntentContext?: RequestIntentContext | undefined }
@@ -401,15 +401,20 @@ export class OwnedExecutionService {
   }
   private async file(identity: ExecutionIdentity, receipt:ExecutionReceipt, name:string, input:z.infer<typeof fileInput>, signal:AbortSignal,lease:TaskLease|undefined):Promise<unknown> {
     let effectAttempted = false
+    let bound: DescriptorFile | undefined
     try {
     const target = path.resolve(identity.repositoryRoot,input.path)
     const actual = await canonicalTarget(target)
-    const before = await this.snapshot(actual)
+    bound = await DescriptorFile.bind(actual)
+    const snapshotHash = (snapshot: DescriptorFileSnapshot | null) => snapshot === null ? null : hash(snapshot.content)
+    const initial = await bound.read()
+    const before = snapshotHash(initial)
     receipt.targets = [{path:actual,before,after:before}]
     await this.persist(receipt,this.#operations.get(receipt.operationId)!.digest)
     if (input.expectedHash !== undefined && input.expectedHash !== before) throw new Error('File changed before the operation')
     if (name === 'kioku_read') {
-      const content=await readFile(actual,'utf8'),observedHash=hash(content)
+      if (initial === null) throw new Error(`File does not exist: ${actual}`)
+      const content=initial.content.toString('utf8'),observedHash=hash(content)
       if(lease&&observedHash===before){
         try{await this.checkAuthority(identity,lease);receipt.authority='current';receipt.verification='passed'}
         catch{receipt.authority='stale'}
@@ -418,11 +423,12 @@ export class OwnedExecutionService {
     }
     if (!within(identity.repositoryRoot,actual)) await this.approve(identity,`Operation: ${name}\nTarget: ${actual}\nCurrent SHA256: ${before}`,signal)
     signal.throwIfAborted()
-    if (await this.snapshot(actual) !== before) throw new Error('File changed during operation approval')
+    const current = await bound.read()
+    if (snapshotHash(current) !== before) throw new Error('File changed during operation approval')
     const protocol = await this.host.runtime.withDatabase(db => reserveProtocolFile(db,lease!,receipt.operationId,name,actual,this.#operations.get(receipt.operationId)!.digest))
-    if (name === 'kioku_remove') { await this.checkAuthority(identity,lease!); effectAttempted = true; await rm(actual,{recursive:false,force:false}) }
+    if (name === 'kioku_remove') { await this.checkAuthority(identity,lease!); effectAttempted = true; await bound.remove() }
     else {
-      const existing = before === null ? '' : await readFile(actual,'utf8')
+      const existing = current === null ? '' : current.content.toString('utf8')
       let content = input.content
       if (name === 'kioku_edit') {
         if (!input.oldText || input.newText === undefined || existing.split(input.oldText).length !== 2) throw new Error('Edit requires exactly one matching oldText')
@@ -431,41 +437,27 @@ export class OwnedExecutionService {
       if (content === undefined) throw new Error('Write content is required')
       if (protocol && Buffer.byteLength(content) > 8 * 1024 * 1024) throw new Error('Protocol file byte limit')
       if(protocol) {
-        // Existing parents were bound at enrollment. Stage and commit inside the same final
-        // synchronous authority boundary; cancellation committed before it prevents all writes.
+        // Existing parents were bound at enrollment. The retained descriptor chain keeps
+        // staging and commit on those same directories inside the authority boundary.
         await this.host.runtime.withDatabase(db=>applyProtocolFile(db,lease!,receipt.operationId,signal,()=>{
           effectAttempted = true
-          const mode=before===null?0o644:statSync(actual).mode&0o7777
-          const temporary=path.join(path.dirname(actual),`.kioku-${randomUUID()}.tmp`)
-          try {
-            const file=openSync(temporary,'wx',mode)
-            try{fchmodSync(file,mode);writeFileSync(file,content!);fsyncSync(file)}finally{closeSync(file)}
-            renameSync(temporary,actual)
-          } finally {rmSync(temporary,{force:true})}
+          bound!.replaceSync(content!,current?.mode??0o644)
         }))
       } else {
       await this.checkAuthority(identity,lease!)
       effectAttempted = true
-      await mkdir(path.dirname(actual),{recursive:true})
-      const mode = before === null ? 0o644 : (await stat(actual)).mode
-      const temporary = path.join(path.dirname(actual),`.kioku-${randomUUID()}.tmp`)
-      try {
-        const file=await open(temporary,'wx',mode)
-        try{await file.chmod(mode & 0o7777);await file.writeFile(content);await file.sync()}finally{await file.close()}
-        signal.throwIfAborted()
-        await this.checkAuthority(identity,lease!); await rename(temporary,actual)
-      } finally { await rm(temporary,{force:true}) }
+      await bound.replace(content,current?.mode??0o644,async()=>{signal.throwIfAborted();await this.checkAuthority(identity,lease!)})
       }
-      if (await this.snapshot(actual) !== hash(content)) throw new Error('Written content differs from requested content')
+      if (snapshotHash(await bound.read()) !== hash(content)) throw new Error('Written content differs from requested content')
     }
-    receipt.targets[0]!.after = await this.snapshot(actual)
+    receipt.targets[0]!.after = snapshotHash(await bound.read())
     await this.checkAuthority(identity,lease!)
     receipt.verification = 'passed'; receipt.authority = 'current'
     return {applied:true}
     } catch (error) {
       if (!effectAttempted) throw new ManagedDispatchDenied(error instanceof Error ? error.message : 'File admission denied')
       throw error
-    }
+    } finally { await bound?.close() }
   }
   private async command(identity:ExecutionIdentity,receipt:ExecutionReceipt,input:z.infer<typeof commandInput>,signal:AbortSignal,lease:TaskLease,execution:NativeExecution):Promise<unknown> {
     let launchAttempted = false
