@@ -491,12 +491,22 @@ test('batch dispatch failure remains a failed turn and never retries an uncertai
   f.ctx.on('llm/stream',async function*(options,next){if(!first){yield*next();return}first=false
    yield{type:'block-start' as const,index:0,blockType:'tool-call' as const}
    yield{type:'block-end' as const,index:0,block:{type:'tool-call' as const,id:'uncertain-call' as any,name:'fixture_call',arguments:'{}'}}
+   yield{type:'block-start' as const,index:1,blockType:'tool-call' as const}
+   yield{type:'block-end' as const,index:1,block:{type:'tool-call' as const,id:'queued-call' as any,name:'fixture_call',arguments:'{}'}}
    yield{type:'finish' as const,reason:{kind:'tool-calls' as const}}
   })
   handle=await f.ctx.agents.create({sessionId:SessionId('uncertain-effect')});handle.agent.followup(createUserMessage({content:[{type:'text',text:'Execute once'}],source:{kind:'user'}}))
   await handle.agent.whenIdle();await handle.agent.whenIdle()
   assert.equal(executions,1);assert.equal(errors.length,1)
-  assert.equal(handle.agent.session.snapshotEvents().filter((e:any)=>e.type==='turn/end').at(-1).data.reason.kind,'error')
+  const events = handle.agent.session.snapshotEvents()
+  assert.equal(events.find((e:any)=>e.type==='turn/end').data.reason.kind,'error')
+  const call = events.find((e:any)=>e.type==='tool/call')
+  const results = events.filter((e:any)=>e.type==='tool/result')
+  assert.deepEqual(results.map((e:any)=>[e.data.message.toolCallId, e.data.error.code, e.sourceEventSeqs]), [
+    ['uncertain-call', 'TOOL_OUTCOME_UNKNOWN', [call.seq]],
+    ['queued-call', 'TOOL_NOT_STARTED', undefined],
+  ])
+  assert.ok(results[1].seq < events.find((e:any)=>e.type==='step/end').seq)
  }finally{await handle?.dispose();await f.close()}
 })
 

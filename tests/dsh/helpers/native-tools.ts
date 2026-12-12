@@ -6,7 +6,13 @@ import { pathToFileURL } from 'node:url'
 async function mountPromptProjections(ctx: any, packages: string, fibers: any[]): Promise<void> {
   if (ctx.get('sessionProjections')) return
   const projection = await import(pathToFileURL(join(packages, '@deepseek-ai/dsh-session-projection/lib/index.js')).href)
-  fibers.push(await ctx.plugin(projection.default, {}))
+  if (projection.default.inject?.includes('sessionData') && !ctx.get('sessionData')) {
+    const data = await import(pathToFileURL(join(packages, '@deepseek-ai/dsh-session-data-persisted/lib/index.js')).href)
+    fibers.push(await ctx.plugin(data.default, {}))
+  }
+  if (!ctx.get('sessionProjections')) fibers.push(await ctx.plugin(projection.default, {}))
+  // A prompt mounted before its dependencies now registers its projection asynchronously.
+  await Promise.all(fibers.map(fiber => fiber.await?.()))
 }
 
 /** Install the selected host's actual native executor, not a registry shim. */
