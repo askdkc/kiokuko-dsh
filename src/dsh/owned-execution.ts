@@ -16,7 +16,7 @@ import { findSecret } from '../memory/secrets.js'
 import { KiokukoError } from '../errors.js'
 import { applicationSourceDigest, beginMemoryExecution, completeMemoryExecution, type MemoryApplicationIdentity } from '../memory/application.js'
 import { beginTaskCompletionExecution, finishTaskCompletionExecution, saveTaskCompletionReceipt, completionSourceDigest } from './task-completion.js'
-import { boundSupervisorDrain, readSupervisorReport, observeProcessResult } from './execution-result.js'
+import { boundSupervisorDrain, readSupervisorReport, observeProcessResult, type ProcessScope } from './execution-result.js'
 import { parseTestSummary, type TapSummary } from './node-tap-summary.js'
 import {ExecutionJournal} from './execution-journal.js'
 import {shellArguments} from './execution-command.js'
@@ -38,7 +38,7 @@ export interface ExecutionReceipt {
   kind: string; repositoryRoot:string; cwd: string; command?: string; commandDigest?: string
   targets: { path: string; before: string | null; after: string | null }[]
   state: 'started' | 'completed' | 'unknown'; exitCode?: number | null; signal?: string | null
-  processStarted?:boolean; processStopped?:boolean; cancelled?: boolean; timedOut?: boolean; outputComplete?: boolean; observedBytes?: number; displayedBytes?: number
+  processStarted?:boolean; processStopped?:boolean; processScope?:ProcessScope; cancelled?: boolean; timedOut?: boolean; outputComplete?: boolean; observedBytes?: number; displayedBytes?: number
   outputDigest?: string; summary?: TapSummary | undefined; verification?: 'passed' | 'failed' | 'unknown'
   evidenceRef: string; persistence: 'saved' | 'pending'; persistenceError?:string; error?: string
   authority?: 'current' | 'stale'
@@ -501,6 +501,7 @@ export class OwnedExecutionService {
       const output = result.content[0]!.text
       receipt.exitCode = result.value.exitCode; receipt.signal = result.value.signal; receipt.cancelled = result.value.aborted; receipt.timedOut = result.value.timedOut
       receipt.processStarted=result.value.processStarted===true; receipt.processStopped=result.value.processStopped===true
+      if (result.value.processScope) receipt.processScope = result.value.processScope
       receipt.outputComplete = result.value.outputComplete === true
       receipt.observedBytes = Buffer.byteLength(output); receipt.outputDigest = hash(output)
       if(protocol&&protocolReceiptUncertain(receipt))throw Error('Protocol launch transaction outcome is uncertain; reconcile the pending operation before explicit resume/rebind')
@@ -594,9 +595,9 @@ export function runOwnedProcess(command:string,cwd:string,shell:'bash'|'zsh',sig
     boundSupervisorDrain(child, () => { drainExpired = true; error ||= 'Command output pipes remained open' })
     child.on('close',(exitCode,termSignal) => {
       clearTimeout(timer); signal.removeEventListener('abort',abort)
-      let processStopped=false
+      let processStopped=false, processScope:ProcessScope|undefined
       try {
-        ({exitCode, signal:termSignal, processStopped} = readSupervisorReport(terminal))
+        ({exitCode, signal:termSignal, processStopped, processScope} = readSupervisorReport(terminal))
         if (drainExpired) processStopped = false
         if (!processStopped) error ||= 'Command termination unconfirmed'
       } catch { error ||= 'Missing final process report' }
@@ -604,7 +605,7 @@ export function runOwnedProcess(command:string,cwd:string,shell:'bash'|'zsh',sig
       const outputComplete=!capped&&!error&&!timedOut&&!signal.aborted&&!termSignal
       const summary=outputComplete?parseTestSummary(output,true):undefined
       resolve(observeProcessResult({isError:exitCode!==0 || !!termSignal || timedOut || signal.aborted || capped || !!error,
-        value:{exitCode,signal:termSignal,timedOut,aborted:signal.aborted,processStarted,processStopped,outputComplete,...(summary?{summary}:{})},content:[{type:'text',text:output}]}))
+        value:{exitCode,signal:termSignal,timedOut,aborted:signal.aborted,processStarted,processStopped,...(processScope?{processScope}:{}),outputComplete,...(summary?{summary}:{})},content:[{type:'text',text:output}]}))
     })
   })
 }

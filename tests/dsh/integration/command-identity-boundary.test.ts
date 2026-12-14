@@ -110,3 +110,12 @@ test('an exit status without explicit stop confirmation cannot release owned wor
     assert.equal(readSupervisorReport(report).processStopped, false)
   }
 })
+
+test('supervisor scope is optional metadata independent of stop confirmation', async () => {
+  const { readSupervisorReport } = await import('../../../src/dsh/execution-result.js')
+  for (const processScope of ['cgroup-v2', 'process-tree', undefined, 'unknown', 1]) {
+    const report = readSupervisorReport(JSON.stringify({processStarted:true, exitCode:0, signal:null, processScope}))
+    assert.equal(report.processScope, processScope === 'cgroup-v2' || processScope === 'process-tree' ? processScope : undefined)
+    assert.equal(report.processStopped, false)
+  }
+})

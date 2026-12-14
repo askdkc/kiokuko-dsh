@@ -63,6 +63,7 @@ test('actual Rust RED opens one multi-file unit; frozen tests, GREEN and restart
     await denied(() => f.execute('kioku_write', { path: 'src/a.mjs', content: 'export const a=1;\n' }, 'early'), /RED|phase|protocol/i)
     assert.equal(await readFile(join(f.root, 'src/a.mjs'), 'utf8'), 'export const a=0;\n')
     const red = await f.red(); assert.equal(red.receipt.processStopped,true,`actual protocol child termination must be observed: ${JSON.stringify(red.receipt)}`); assert.equal(red.exitCode, 1); assert.equal(f.phase(), 'implement')
+    assert.match(red.receipt.processScope, /^(cgroup-v2|process-tree)$/)
     const before = await readFile(join(f.root, 'tests/unit.test.mjs'), 'utf8')
     await denied(() => f.execute('kioku_write', { path: 'tests/unit.test.mjs', content: '// bypass' }, 'change-tests'), /frozen|test|protocol/i)
     const a = await f.execute('kioku_write', { path: 'src/a.mjs', content: 'export const a=1;\n' }, 'edit-a'); assert.equal(a.applied, true)

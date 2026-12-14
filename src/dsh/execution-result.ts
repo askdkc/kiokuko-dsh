@@ -3,9 +3,10 @@ import type { TapSummary } from './node-tap-summary.js'
 
 // Object identity is private to the host. Model/Lisp JSON cannot mint proof.
 const observed = new WeakSet<object>()
+export type ProcessScope = 'cgroup-v2' | 'process-tree'
 export interface HostProcessResult {
   isError: boolean
-  value: { exitCode: number | null; signal: string | null; timedOut: boolean; aborted: boolean; processStarted?: boolean; processStopped?: boolean; outputComplete?: boolean; summary?: TapSummary | undefined }
+  value: { exitCode: number | null; signal: string | null; timedOut: boolean; aborted: boolean; processStarted?: boolean; processStopped?: boolean; processScope?: ProcessScope; outputComplete?: boolean; summary?: TapSummary | undefined }
   content: { type: 'text'; text: string }[]
 }
 export function observeProcessResult(result: HostProcessResult): HostProcessResult { observed.add(result); return result }
@@ -19,7 +20,9 @@ export function readSupervisorReport(text: string) {
   if (report?.processStarted !== true ||
       !(report.exitCode === null || Number.isInteger(report.exitCode)) ||
       !(report.signal === null || typeof report.signal === 'string')) throw Error('Invalid supervisor report')
-  return { exitCode: report.exitCode as number | null, signal: report.signal as NodeJS.Signals | null,
+  const processScope: ProcessScope | undefined = report.processScope === 'cgroup-v2' || report.processScope === 'process-tree'
+    ? report.processScope : undefined
+  return { processScope, exitCode: report.exitCode as number | null, signal: report.signal as NodeJS.Signals | null,
     processStopped: report.processStopped === true && (report.exitCode === null) !== (report.signal === null) }
 }
 

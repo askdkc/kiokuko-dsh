@@ -282,10 +282,12 @@ test('actual timeout and background cancellation persist terminal flags without 
     assert.equal(final.receipt.state,'completed')
     assert.equal(final.receipt.cancelled,true)
     assert.equal(final.receipt.processStopped,true)
+    assert.match(final.receipt.processScope, /^(cgroup-v2|process-tree)$/)
     assert.equal(final.receipt.verification,'failed')
     await f.restart()
     const replay=await f.execute('kioku_result',{operationId:started.receipt.operationId},'after-restart')
     assert.equal(replay.receipt.cancelled,true)
+    assert.equal(replay.receipt.processScope,final.receipt.processScope)
     assert.equal(await readFile(join(f.root,'cancel-count'),'utf8'),'x')
   }finally{await f.cleanup()}
 })

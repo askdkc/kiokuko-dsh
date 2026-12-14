@@ -6,7 +6,7 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { openGuardrail } from '../../../scripts/guardrail-artifacts.mjs'
 import { canonicalContentHash } from '../../serialization/validate.js'
-import { boundSupervisorDrain, readSupervisorReport, observeProcessResult, type HostProcessResult } from '../execution-result.js'
+import { boundSupervisorDrain, readSupervisorReport, observeProcessResult, type ProcessScope, type HostProcessResult } from '../execution-result.js'
 import { pinnedRuntimePath } from '../inherited-descriptor.js'
 import { registerStructuredObservation, markUncertainProtocolResult, sha } from './evidence.js'
 import { PROTOCOL_ISSUER, type ProtocolObservation, type ProtocolReceipt, type ProtocolState } from './contracts.js'
@@ -156,16 +156,16 @@ export function runProtocolTests(state: ProtocolState, operationId: string, sign
     boundSupervisorDrain(child, () => { drainExpired = true; error ||= 'Command output pipes remained open' })
     child.on('close',()=>{
       clearTimeout(timer);signal.removeEventListener('abort',abort);rmSync(directory,{recursive:true,force:true})
-      let exitCode:number|null=null,processSignal:string|null=null,processStopped=false,observation:ProtocolObservation|undefined
+      let exitCode:number|null=null,processSignal:string|null=null,processStopped=false,processScope:ProcessScope|undefined,observation:ProtocolObservation|undefined
       try {
-        ({exitCode, signal:processSignal, processStopped} = readSupervisorReport(terminal))
+        ({exitCode, signal:processSignal, processStopped, processScope} = readSupervisorReport(terminal))
         if (drainExpired) processStopped = false
         if (!processStopped) error ||= 'Command termination unconfirmed'
       } catch { error ||= 'Missing terminal observation' }
       try{const candidate=JSON.parse(channel);const keys=['tests','passed','failed','assertionFailures','otherFailures','skipped','todo','cancelled','explicit'];const all=['schema','operationId','runtimeDigest','environmentDigest','complete',...keys].sort();if(!candidate||JSON.stringify(Object.keys(candidate).sort())!==JSON.stringify(all)||candidate.schema!==1||candidate.operationId!==operationId||candidate.runtimeDigest!==runtime.runtimeDigest||candidate.environmentDigest!==environmentDigest||typeof candidate.complete!=='boolean'||keys.some(key=>!Number.isSafeInteger(candidate[key])||candidate[key]<0)||candidate.tests>100000||candidate.tests!==candidate.passed+candidate.failed+candidate.skipped+candidate.todo||candidate.assertionFailures+candidate.otherFailures!==candidate.failed||candidate.cancelled>candidate.otherFailures||candidate.explicit>candidate.tests)throw Error('Invalid observation');observation=candidate}catch{error||='Missing structured test observation'}
       const complete=!capped&&!error&&!timedOut&&!signal.aborted&&processSignal===null
       const summary=observation?{tests:observation.tests,pass:observation.passed,fail:observation.failed,cancelled:observation.cancelled,skipped:observation.skipped,todo:observation.todo}:undefined
-      const result=observeProcessResult({isError:exitCode!==0||!complete,value:{exitCode,signal:processSignal,timedOut,aborted:signal.aborted,processStarted:started,processStopped,outputComplete:complete,...(summary?{summary}:{})},content:[{type:'text',text:output+(error?`\n${error}`:'')}]})
+      const result=observeProcessResult({isError:exitCode!==0||!complete,value:{exitCode,signal:processSignal,timedOut,aborted:signal.aborted,processStarted:started,processStopped,...(processScope?{processScope}:{}),outputComplete:complete,...(summary?{summary}:{})},content:[{type:'text',text:output+(error?`\n${error}`:'')}]})
       if(launchError)markUncertainProtocolResult(result)
       if(observation&&complete)registerStructuredObservation(result,observation)
       resolve(result)

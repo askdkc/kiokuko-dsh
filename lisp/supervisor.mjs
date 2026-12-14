@@ -42,6 +42,7 @@ function delegatedGroup() {
     accessSync(directory + '/cgroup.kill', constants.W_OK)
     const fd = openSync(directory + '/cgroup.procs', 'w')
     return {
+      kind: 'cgroup-v2',
       fd,
       kill() {
         // Stop the launcher too if EOF arrived before it joined the group.
@@ -127,6 +128,7 @@ function trackTree(token) {
     try { scan() } catch { unconfirmed('cannot track command descendants') }
   }, 100)
   return {
+    kind: 'process-tree',
     kill() {
       clearInterval(poll)
       try { scan() } finally {
@@ -151,7 +153,7 @@ function trackTree(token) {
 let scope, deadline, cleanupTimer
 function complete(stopped) {
   try { scope?.dispose() } catch { unconfirmed('cannot release command scope') }
-  const report = { exitCode:terminal?.code ?? null, signal:terminal?.signal ?? null, processStopped:stopped && !ownershipError }
+  const report = { exitCode:terminal?.code ?? null, signal:terminal?.signal ?? null, processStopped:stopped && !ownershipError, processScope:scope?.kind }
   try { writeSync(4, JSON.stringify(report).slice(1)+'\n') } catch { /* host already stopped */ }
   process.exit(terminal?.signal ? 128 : terminal?.code ?? 70)
 }

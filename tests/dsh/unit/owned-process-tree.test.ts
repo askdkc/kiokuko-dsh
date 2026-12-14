@@ -48,7 +48,8 @@ for (const mode of ['child', 'detached', 'grandchild', 'orphan', 'crash', 'uncon
       const [chunk] = await once(host.stdout!, 'data')
       pid = Number(String(chunk).trim())
       assert.ok(pid > 1 && alive(pid))
-      if (process.env.EXPECT_CGROUP && mode !== 'unconfirmed' && mode !== 'orphan') {
+      const expectCgroup = process.env.EXPECT_CGROUP && mode !== 'unconfirmed' && mode !== 'orphan'
+      if (expectCgroup) {
         assert.match(readFileSync(`/proc/${pid}/cgroup`, 'utf8'), /\/kioku-/)
       }
       if (mode === 'crash') host.kill('SIGKILL')
@@ -58,7 +59,11 @@ for (const mode of ['child', 'detached', 'grandchild', 'orphan', 'crash', 'uncon
         for (let i = 0; i < 300 && alive(pid); i++) await delay(10)
       } else {
         await reported
-        assert.equal(JSON.parse(report).processStopped, mode !== 'unconfirmed', report)
+        const result = JSON.parse(report)
+        assert.equal(result.processStopped, mode !== 'unconfirmed', report)
+        if (process.platform === 'darwin' || mode === 'unconfirmed') assert.equal(result.processScope, 'process-tree', report)
+        else if (expectCgroup) assert.equal(result.processScope, 'cgroup-v2', report)
+        else assert.match(result.processScope, /^(cgroup-v2|process-tree)$/, report)
       }
       assert.equal(alive(pid), mode === 'unconfirmed')
     } finally {
