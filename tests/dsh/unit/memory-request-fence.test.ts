@@ -62,6 +62,16 @@ test('a second race performs one memory-free rebuild and still validates before 
   assert.equal(fence.withoutMemory, false, 'a later step can use memory again')
 })
 
+test('an unavailable memory catalog is distinct from a concurrent update and scoped to one step', async () => {
+  const fence = new MemoryRequestFence()
+  fence.begin({ turn: 1, step: 1 })
+  fence.omitMemory()
+  const dispatch = () => collect(fence.stream(async () => {}, async function* (omission) { yield omission }))
+  assert.deepEqual(await dispatch(), [{ reason: 'unavailable' }])
+  fence.begin({ turn: 1, step: 2 })
+  assert.deepEqual(await dispatch(), [undefined])
+})
+
 test('failed omission and partial provider output never enter another memory retry', async () => {
   const fence = new MemoryRequestFence(), signal = new AbortController().signal
   fence.begin({ turn: 1, step: 1 })

@@ -10,6 +10,7 @@ import { proposalDigest, type ReplayMemoryProposal } from '../memory/replay-revi
 import { readRepositoryLearning } from '../memory/repository-learning.js'
 import { resolveProjectWorkspaceReadOnly } from '../memory/workspaces.js'
 import type { DshCoreRuntime } from './core-runtime.js'
+import type { MemoryOmission } from './memory-request-fence.js'
 import { isNativeSubagent } from './native-subagent.js'
 import { isKiokukoDshSource } from './plugin-source.js'
 import { readMemoryReuseChecks, type MemoryReuseCheck } from './task-completion.js'
@@ -43,12 +44,12 @@ export interface SidebarMemory {
 
 export type MemorySidebarView =
   | { state: 'unobserved' }
-  | { state: 'observed'; requestId: string; items: SidebarMemory[] }
+  | { state: 'observed'; requestId: string; items: SidebarMemory[]; omission?: MemoryOmission }
 
 type Session = { id: string; header?: { cwd?: string; origin?: string; delegationDepth?: number } }
 type NativeMessage = { id?: string; role?: string; source?: unknown; content?: unknown }
 type ModelRequest = { sessionId?: string; purpose?: string; messages?: readonly NativeMessage[] }
-type Observation = { requestId: string; cwd: string; items: MemorySelection[]; repositoryDigest?: string }
+type Observation = { requestId: string; cwd: string; items: MemorySelection[]; repositoryDigest?: string; omission?: MemoryOmission }
 type State = { requestId: string; observation?: Observation }
 type Host = {
   get(name: string, strict: false): any
@@ -56,12 +57,22 @@ type Host = {
 }
 
 const scopedSelections = new WeakMap<object, ReadonlyMap<string, MemorySelection>>()
+const omissions = new WeakMap<object, MemoryOmission>()
 const replaySelections = new WeakMap<object, { messageId: string; digest: string; items: MemorySelection[] }>()
 const states = new WeakMap<Session, State>()
 
 /** Identity comes from the host-owned Session object, never a request parameter. */
 export function observedMemoryInput(session: Session | undefined): Observation | undefined {
   return session && states.get(session)?.observation
+}
+
+/** Bind only the validated dispatch. The stream observer still waits for model output. */
+export function observeMemoryDispatch<T>(request: object, next: () => AsyncIterable<T>) {
+  return (omission: MemoryOmission | undefined) => {
+    if (omission) omissions.set(request, omission)
+    else omissions.delete(request)
+    return next()
+  }
 }
 
 /** Bind ranking data at the request fence. The exact frozen input still decides membership. */
@@ -102,7 +113,8 @@ function observedMemory(session: Session, request: ModelRequest, requestId: stri
       repositoryDigest = memoryTextDigest(section.text)
     }
   }
-  return { requestId, cwd, items: [...items.values()], ...(repositoryDigest ? { repositoryDigest } : {}) }
+  const omission = omissions.get(request)
+  return { requestId, cwd, items: [...items.values()], ...(repositoryDigest ? { repositoryDigest } : {}), ...(omission ? { omission } : {}) }
 }
 
 function replaySources(db: SqliteDatabase, item: MemorySelection): SourceExcerpt[] {
@@ -172,7 +184,7 @@ async function readObservation(runtime: Pick<DshCoreRuntime, 'withDatabase'>, se
         }
       }
     }
-    return { state: 'observed', requestId: observation.requestId, items }
+    return { state: 'observed', requestId: observation.requestId, items, ...(observation.omission ? { omission: observation.omission } : {}) }
   })
 }
 

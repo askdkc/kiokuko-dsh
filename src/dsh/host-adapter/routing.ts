@@ -2,7 +2,7 @@ import { hasToolSchemas } from '../tool-registry.js'
 import { ownedExplanationCalls } from '../explanation-provenance.js'
 import { auxiliaryDatabase } from '../auxiliary-database.js'
 import type { CaptureInitialInput } from './session-observation.js'
-import { noteScopedMemory } from '../memory-sidebar.js'
+import { noteScopedMemory, observeMemoryDispatch } from '../memory-sidebar.js'
 import { createNativeToolSurface } from '../native-tool-surface.js'
 import type { ToolExposureContext } from '../tool-exposure-diagnostics.js'
 import { failureDiagnostic } from '../failure-diagnostic.js'
@@ -506,7 +506,7 @@ export function createRouting({
         }, rebuild: validateMemory }
       }
       return conversationGuard
-    }, next, async () => {
+    }, observeMemoryDispatch(request, next), async () => {
       if (request.signal instanceof AbortSignal) request.signal.throwIfAborted()
       if (request.sessionId !== agent.session?.id) throw new KiokukoError('CONFLICT', 'memory_owner_changed')
       pruneDshMemorySurface(agent.session!, new Map())

@@ -42,6 +42,19 @@ for (const mode of ['core', 'adapter'] as const) for (const [changes, timing] of
     try {
       await mkdir(join(root, '.git'))
       for (const plugin of [llm, ...await sessionServiceModules(session), projection, prompt, tools, agents, skills, commands]) fibers.push(await ctx.plugin(plugin.default, plugin === prompt ? { persona: '' } : undefined))
+      let sidebar: ((request: Request) => Promise<Response>) | undefined
+      fibers.push(await ctx.plugin({ name: 'memory-race-connection', apply(c: any) {
+        return c.provide('connection', { fetch: { register(route: any) {
+          if (route.path === '/api/kiokuko.memory-sidebar') sidebar = route.fetch
+          return () => { if (sidebar === route.fetch) sidebar = undefined }
+        } } })
+      } }))
+      const readSidebar = async () => {
+        assert.ok(sidebar)
+        const response = await sidebar(new Request('http://localhost/api/kiokuko.memory-sidebar?sessionId=memory-race'))
+        assert.equal(response.status, 200)
+        return response.json()
+      }
       await mountNativeExecutor(ctx, packages, fibers)
       fibers.push(await ctx.plugin(loop.default, { agents: [] }))
       fibers.push(await ctx.plugin({ name: 'memory-race-questions', apply(c: any) { return c.provide('userQuestions', { async ask(request: any) {
@@ -106,6 +119,17 @@ for (const mode of ['core', 'adapter'] as const) for (const [changes, timing] of
       await turn()
       release()
       assert.equal(requests.length, sent + 1, 'only one provider dispatch after pre-send recovery')
+      const view = await readSidebar()
+      const user = requests.at(-1).messages.findLast((message: any) => message.source?.kind === 'user')
+      assert.equal(view.state, 'observed')
+      assert.equal(view.requestId, user.id)
+      if (changes <= 1) {
+        assert.equal(view.omission, undefined)
+        assert.ok(view.items.some((item: any) => item.id === memory.id && item.revision === memory.revision))
+      } else {
+        assert.deepEqual(view.omission, { reason: 'concurrent_changes', code: 'DSH_MEMORY_CONTEXT_OMITTED' })
+        assert.deepEqual(view.items, [])
+      }
       if (changes > 0 && timing !== 'metadata') assert.doesNotMatch(JSON.stringify(requests.at(-1).messages), /RACEWORDS original fact/)
       if (changes <= 1) assert.ok(JSON.stringify(requests.at(-1).messages).includes(memory.body), 'reconstructed memory must reach the actual provider')
       else {
@@ -116,6 +140,10 @@ for (const mode of ['core', 'adapter'] as const) for (const [changes, timing] of
       if (changes === 0) assert.deepEqual(failures, [], 'idempotent storage must not cause a request rebuild')
       await turn()
       assert.ok(JSON.stringify(requests.at(-1).messages).includes(memory.body), 'memory retrieval resumes on the next turn')
+      const resumed = await readSidebar()
+      assert.notEqual(resumed.requestId, view.requestId)
+      assert.equal(resumed.omission, undefined)
+      assert.ok(resumed.items.some((item: any) => item.id === memory.id))
     } finally { await handle?.dispose(); for (const fiber of fibers.reverse()) await fiber.dispose(); await rm(root, { recursive: true, force: true }) }
   })
 }

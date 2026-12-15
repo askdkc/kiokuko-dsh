@@ -68,8 +68,28 @@ remain authoritative; equality of rendered messages is never an authorization
 or freshness shortcut. Diagnostics use recovery codes and opaque request IDs,
 not memory bodies.
 
+## Memory sidebar
+
+The fence binds the omission reason to the validated native request in memory.
+The sidebar publishes it with the latest observed model input only after the
+stream produces a non-error, non-aborted chunk. Rejected attempts and the
+opaque retry ID never appear in the sidebar.
+
+For repeated changes, the observed response includes
+`omission: { reason: 'concurrent_changes', code: 'DSH_MEMORY_CONTEXT_OMITTED' }`.
+If the execution host skipped optional memory because it could not check the
+catalog, the reason is `unavailable`. An empty list alone implies neither
+condition. Independently delivered replay or repository learning remains
+visible. The next observed step replaces the entire observation, and a new
+user message resets the view to `unobserved`.
+
 ## Verification
 
+- `node scripts/verify-memory-sidebar-web.mjs --memory-race` runs the packed
+  Web profile with eager conversation retrieval. It changes the selected fact
+  twice during request assembly, checks the notice and code, then verifies
+  that the next request shows the fact again. Without the flag, the same
+  driver covers approved replay, reuse checks and the ordinary empty state.
 - `memory-rebuild-native.test.ts`: real native session, harness, tool dispatch and
   provider boundary for Core and adapter; idempotent save, metadata-only revision,
   change after retrieval/assembly/asynchronous validation, repeated change during

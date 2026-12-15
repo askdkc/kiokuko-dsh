@@ -4,7 +4,7 @@ import { ownedExplanationCalls } from '../explanation-provenance.js'
 import { auxiliaryDatabase } from '../auxiliary-database.js'
 import { clarificationClaims } from '../clarification-claims.js'
 import { observeVerificationContinuation, acceptsVerificationContinuation, continueVerification, isVerificationContinuation } from '../verification-continuation.js'
-import { noteScopedMemory } from '../memory-sidebar.js'
+import { noteScopedMemory, observeMemoryDispatch } from '../memory-sidebar.js'
 import { nativeRequestProposals } from '../request-proposals.js'
 import { assessRequestIntent } from '../decisions/intent-assessment.js'
 import { TaskStartup } from '../task-startup.js'
@@ -2320,7 +2320,7 @@ export async function mountCore(
                 }, rebuild: validateMemory }
               }
               return conversationGuard
-            }, next, async () => {
+            }, observeMemoryDispatch(request, next), async () => {
               if (request.signal instanceof AbortSignal) request.signal.throwIfAborted()
               if (request.sessionId !== agent.session.id) throw new KiokukoError('CONFLICT', 'memory_owner_changed')
               pruneDshMemorySurface(agent.session, new Map())

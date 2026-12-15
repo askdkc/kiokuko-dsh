@@ -681,6 +681,30 @@
       "packed": true
     },
     {
+      "id": "memory-sidebar-omission-web",
+      "argv": [
+        "node",
+        "scripts/verify-memory-sidebar-web.mjs",
+        "--memory-race"
+      ],
+      "profiles": [
+        "browser"
+      ],
+      "result": "script",
+      "requires": [
+        "dsh-native"
+      ],
+      "expected": "DSH Web distinguishes temporary memory omission from an empty selection and clears the notice on the next request",
+      "dependsOn": [
+        "build"
+      ],
+      "completionEvidence": {
+        "packedWeb": true,
+        "memoryOmission": true
+      },
+      "packed": true
+    },
+    {
       "id": "pack-check",
       "argv": [
         "node",

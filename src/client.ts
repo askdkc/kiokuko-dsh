@@ -1416,6 +1416,9 @@ const memoryDictionaries: Record<string, Record<string, string>> = {
     title: 'Memory', description: 'See which memories were sent for the latest request and inspect their sources.',
     loading: 'Loading memories…', error: 'Could not load memories for this session.', retry: 'Retry',
     unobserved: 'No model input has been observed for this request yet.',
+    related: 'Related memories', temporaryOmission: 'Memory temporarily omitted',
+    concurrentChanges: 'Memories changed repeatedly before sending. This step continued without optional memories.',
+    memoryUnavailable: 'Memories could not be checked. This step continued without optional memories.',
     empty: 'No available memories for this request.', reasons: 'Why it was selected', sources: 'Source excerpts',
     noReasons: 'Selection reasons are unavailable.', noSources: 'No source excerpts are available.',
     omitted: 'Some excerpts were shortened or withheld.', user: 'User message', tool: 'Tool result', references: 'Source references',
@@ -1439,6 +1442,9 @@ const memoryDictionaries: Record<string, Record<string, string>> = {
     title: '記憶', description: '直近の依頼でモデルに渡った記憶と、その根拠を確認します。',
     loading: '記憶を読み込んでいます…', error: 'このセッションの記憶を読み込めませんでした。', retry: '再試行',
     unobserved: 'この依頼のモデル入力はまだ確認できていません。',
+    related: '関連する記憶', temporaryOmission: '記憶の一時除外',
+    concurrentChanges: '記憶の更新が競合したため、このステップではオプションの記憶を除外して作業を続けました。',
+    memoryUnavailable: '記憶を確認できなかったため、このステップではオプションの記憶を除外して作業を続けました。',
     empty: 'この依頼で表示できる記憶はありません。', reasons: '選ばれた理由', sources: '出典の抜粋',
     noReasons: '選定理由は確認できません。', noSources: '表示できる出典の抜粋はありません。',
     omitted: '一部の抜粋を短縮または省略しています。', user: 'ユーザーの発言', tool: 'ツール結果', references: '出典の参照先',
@@ -1462,6 +1468,9 @@ const memoryDictionaries: Record<string, Record<string, string>> = {
     title: '记忆', description: '查看最近一次请求发送给模型的记忆及其来源。',
     loading: '正在加载记忆…', error: '无法加载此会话的记忆。', retry: '重试',
     unobserved: '尚未观测到此次请求的模型输入。', empty: '此次请求没有可显示的记忆。',
+    related: '相关记忆', temporaryOmission: '已临时排除记忆',
+    concurrentChanges: '发送前记忆多次更新，因此本步骤已排除可选记忆并继续执行。',
+    memoryUnavailable: '无法核验记忆，因此本步骤已排除可选记忆并继续执行。',
     reasons: '选中原因', sources: '来源摘录', noReasons: '暂无选中原因。', noSources: '暂无可显示的来源摘录。',
     omitted: '部分摘录已缩短或省略。', user: '用户消息', tool: '工具结果', references: '来源引用',
     revision: '版本', reuse: '复用验证', noReuse: '此项目中暂无此版本的复用验证记录。',
@@ -1539,16 +1548,26 @@ function MemorySidebarSession({ sessionId, tab, t }: { sessionId: string; tab: {
     void load()
     return () => { controller.abort(); clearTimeout(timer) }
   }, [sessionId, tab.signal, tab.visible, retry])
-  const message = typeof view === 'string' ? view : view.state === 'unobserved' ? 'unobserved' : view.items.length ? null : 'empty'
+  const observed = typeof view !== 'string' && view.state === 'observed' ? view : undefined
+  const omission = observed?.omission
+  const message = typeof view === 'string' ? view : !observed ? 'unobserved' : observed.items.length || omission ? null : 'empty'
   return jsxs('section', { className: 'kiokuko-memory-sidebar', 'aria-label': t('title'), children: [
     jsx('h2', { children: t('title') }),
     jsx('p', { children: t('description') }),
+    omission ? jsxs('div', { role: 'status', className: 'kiokuko-memory-omission', children: [
+      jsx('strong', { children: t('temporaryOmission') }),
+      jsx('p', { children: t(omission.reason === 'concurrent_changes' ? 'concurrentChanges' : 'memoryUnavailable') }),
+      omission.reason === 'concurrent_changes' ? jsx('code', { children: omission.code }) : null,
+    ] }) : null,
     message ? jsx('p', { role: view === 'error' ? 'alert' : 'status', children: t(message) }) : null,
     view === 'error' ? jsx('button', { type: 'button', onClick: () => { setView('loading'); setRetry(retry + 1) }, children: t('retry') }) : null,
-    typeof view !== 'string' && view.state === 'observed' ? jsx('ul', {
-      className: 'kiokuko-memory-list',
-      children: view.items.map(item => jsx('li', { children: jsx(SidebarMemoryItem, { item, t }) }, item.id)),
-    }, view.requestId) : null,
+    observed?.items.length ? jsxs(Fragment, { children: [
+      jsx('h3', { children: `${t('related')} (${observed.items.length})` }),
+      jsx('ul', {
+        className: 'kiokuko-memory-list',
+        children: observed.items.map(item => jsx('li', { children: jsx(SidebarMemoryItem, { item, t }) }, item.id)),
+      }, observed.requestId),
+    ] }) : null,
   ] })
 }
 
@@ -1581,6 +1600,8 @@ function mountMemorySidebarClient(ctx: DshClientContext): void {
 .kiokuko-memory-sidebar{box-sizing:border-box;height:100%;overflow:auto;padding:12px;color:var(--dsw-alias-label-primary,CanvasText);background:var(--dsw-alias-background-primary,Canvas);font:13px/1.5 var(--dsw-font-family,system-ui);overflow-wrap:anywhere}
 .kiokuko-memory-sidebar h2{font-size:17px;margin:0}
 .kiokuko-memory-sidebar h3{font-size:13px}
+.kiokuko-memory-omission{padding:10px;border:1px solid var(--dsw-alias-border-l4,GrayText);border-radius:6px}
+.kiokuko-memory-omission p{margin:4px 0}
 .kiokuko-memory-list{padding:0;list-style:none}
 .kiokuko-memory-list details{border-block-start:1px solid var(--dsw-alias-border-l4,GrayText);padding:0 4px 4px}
 .kiokuko-memory-list summary{cursor:pointer;padding:10px 0;font-weight:600}

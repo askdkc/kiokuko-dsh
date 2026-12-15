@@ -15,6 +15,8 @@ import { completeVerification } from './verification-completion.mjs'
 const root = resolve(import.meta.dirname, '..')
 const { packageRoot, environment, manifest } = selectedDshRuntime(root)
 const exec = promisify(execFile)
+const race = process.argv.includes('--memory-race')
+const evidence = race ? { packedWeb: true, memoryOmission: true } : { packedWeb: true, nativeSidebar: true, reuseFreshness: true }
 const base = await realpath(await mkdtemp(join(tmpdir(), 'memory-sidebar-web-')))
 const project = join(base, 'project')
 const env = { ...environment, HOME: join(base, 'home'), DSH_HOME: join(base, 'dsh'),
@@ -69,7 +71,7 @@ import {nativeMock} from ${url(mockPath)};
 import {openConnection} from ${url(installed,'dist/db/connection.js')};
 import {initializeDatabase} from ${url(installed,'dist/dsh/database.js')};
 import {resolveProjectWorkspace} from ${url(installed,'dist/memory/workspaces.js')};
-import {recordEntryInTransaction} from ${url(installed,'dist/memory/entries.js')};
+import {recordEntry,recordEntryInTransaction,updateCandidateEntry} from ${url(installed,'dist/memory/entries.js')};
 import {createApprovedReplayMemoryStore} from ${url(installed,'dist/memory/replay-store.js')};
 import {prepareAgentTask} from ${url(installed,'dist/dsh/task-intake.js')};
 import {observeProcessResult} from ${url(installed,'dist/dsh/execution-result.js')};
@@ -80,14 +82,31 @@ export async function apply(ctx){
   const project=${JSON.stringify(project)}, databasePath=${JSON.stringify(join(env.KIOKUKO_DATA_DIR,'kiokuko-dsh.sqlite3'))};
   await ctx.workspaceRegistry.create(project,'Memory verification');
   const mock=nativeMock(llm);
+  let warmed=false;
   ctx.llm.registerAdapter(['memory-fixture'],new mock.MockAdapter([
-    () => mock.textResponse('Fixture answer.'),
+    () => { warmed=true; return mock.textResponse('Fixture answer.') },
     () => mock.textResponse('Second fixture answer.'),
+    () => mock.textResponse('Third fixture answer.'),
   ]));
   await initializeDatabase({databasePath});
   const db=openConnection(databasePath);
   try {
     const {workspace}=await resolveProjectWorkspace(db,project,{allowDirectory:true});
+    if(${race}){
+      let memory=recordEntry(db,{workspace,kind:'fact',title:'RACEWORDS',body:'RACEWORDS original fact.',scope:{visibility:'project'}});
+      let updates=0;
+      ctx.on('llm/stream',(request,next)=>(async function*(){
+        if(warmed && !request.purpose && updates<2 && JSON.stringify(request.messages).includes(memory.body)){
+          const writer=openConnection(databasePath);
+          try {
+            memory=updateCandidateEntry(writer,{workspace,entryId:memory.id,expectedRevision:memory.revision,
+              kind:'fact',title:memory.title,body:'RACEWORDS updated fact '+(++updates)+'.',scope:memory.scope});
+          } finally {writer.close()}
+        }
+        yield* next();
+      })(),{global:true,prepend:true});
+      return;
+    }
     const proposal={schemaVersion:1,proposalId:'orbitlamp-experience',revision:1,
       source:{workspace,taskId:'source-task',sessionId:'source-session',traces:[]},
       request:{text:'Original orbitlamp user message.',evidenceRefs:['native:source-session:3']},
@@ -123,7 +142,7 @@ export async function apply(ctx){
 - id: kiokuko-dsh
   config:
     enabled: true
-    toolExposure: {mode: full}
+${race ? '    intakeMode: eager\n    memoryIndexReasoning: {mode: off}\n' : ''}    toolExposure: {mode: full}
     agenticReplay: {enabled: false}
     typedDecisions: {mode: off}
     answerReview: {mode: off}
@@ -159,29 +178,45 @@ export async function apply(ctx){
     await composer.fill(text)
     await page.getByRole('button', { name: 'Send message', exact: true }).click()
   }
-  await send('What is orbitlamp?')
+  const question = 'RACEWORDS の内容を説明して。'
+  await send(race ? question : 'What is orbitlamp?')
   await page.getByText('Fixture answer.', { exact: true }).first().waitFor()
   const toggle = page.getByRole('button', { name: 'Open right sidebar', exact: true })
   if (await toggle.isVisible()) await toggle.click()
   await page.getByRole('button', { name: /^Memory/ }).first().click()
   const sidebar = page.getByRole('region', { name: 'Memory', exact: true })
-  const item = sidebar.getByText('Orbitlamp memory', { exact: true })
-  await item.focus()
-  await page.keyboard.press('Enter')
-  for (const expected of ['Revision 1', 'Original orbitlamp user message.', 'Original orbitlamp tool result.',
-    'Request terms matched an approved past experience in this project', 'Reuse check passed', 'Verification reference orbitlamp-check']) {
-    await sidebar.getByText(expected, { exact: true }).waitFor()
+  if (race) {
+    const fact = sidebar.getByText('RACEWORDS', { exact: true })
+    await fact.waitFor()
+    await send(question)
+    await page.getByText('Second fixture answer.', { exact: true }).first().waitFor()
+    const omitted = sidebar.getByText('DSH_MEMORY_CONTEXT_OMITTED', { exact: true })
+    await omitted.waitFor()
+    await sidebar.getByText('Memories changed repeatedly before sending. This step continued without optional memories.', { exact: true }).waitFor()
+    assert.equal(await sidebar.getByText('No available memories for this request.', { exact: true }).count(), 0)
+    assert.equal(await fact.count(), 0)
+    await send(question)
+    await fact.waitFor()
+    assert.equal(await omitted.count(), 0)
+  } else {
+    const item = sidebar.getByText('Orbitlamp memory', { exact: true })
+    await item.focus()
+    await page.keyboard.press('Enter')
+    for (const expected of ['Revision 1', 'Original orbitlamp user message.', 'Original orbitlamp tool result.',
+      'Request terms matched an approved past experience in this project', 'Reuse check passed', 'Verification reference orbitlamp-check']) {
+      await sidebar.getByText(expected, { exact: true }).waitFor()
+    }
+    await writeFile(checkPath, "console.log('changed after the check')\n")
+    await sidebar.getByText('Needs rechecking', { exact: true }).waitFor()
+    assert.equal(await sidebar.getByText('Reuse check passed', { exact: true }).count(), 0)
+    await page.setViewportSize({ width: 390, height: 844 })
+    assert.ok(await sidebar.evaluate(el => el.scrollWidth <= el.clientWidth + 1), 'sidebar must fit its narrow frame')
+    await page.setViewportSize({ width: 1280, height: 844 })
+    await send('What is a kumquat?')
+    await sidebar.getByText('No available memories for this request.', { exact: true }).waitFor()
+    assert.equal(await item.count(), 0)
   }
-  await writeFile(checkPath, "console.log('changed after the check')\n")
-  await sidebar.getByText('Needs rechecking', { exact: true }).waitFor()
-  assert.equal(await sidebar.getByText('Reuse check passed', { exact: true }).count(), 0)
-  await page.setViewportSize({ width: 390, height: 844 })
-  assert.ok(await sidebar.evaluate(el => el.scrollWidth <= el.clientWidth + 1), 'sidebar must fit its narrow frame')
-  await page.setViewportSize({ width: 1280, height: 844 })
-  await send('What is a kumquat?')
-  await sidebar.getByText('No available memories for this request.', { exact: true }).waitFor()
-  assert.equal(await item.count(), 0)
-  console.log(JSON.stringify({ runtime: manifest.version, packedWeb: true, nativeSidebar: true, reuseFreshness: true }))
+  console.log(JSON.stringify({ runtime: manifest.version, ...evidence }))
 } catch (error) {
   console.error(logs.slice(-4800).replace(/token=[^\s]+/g, 'token=[redacted]'))
   if (page) console.error((await page.locator('body').innerText().catch(() => '')).slice(-3000))
@@ -197,4 +232,4 @@ export async function apply(ctx){
   }
   await rm(base, { recursive: true, force: true })
 }
-completeVerification({ packedWeb: true, nativeSidebar: true, reuseFreshness: true })
+completeVerification(evidence)
