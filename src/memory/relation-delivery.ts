@@ -59,6 +59,10 @@ function fitRelationDelivery(value: RelationDelivery, characters: number): Relat
 
 /** A complete result covers every stored link between the provided items. */
 export function packRelationDelivery(rows: readonly StoredRelation[], options: RelationDeliveryOptions = {}): RelationDelivery {
+  return packStoredRelations(rows, options, 'complete');
+}
+
+function packStoredRelations(rows: readonly StoredRelation[], options: RelationDeliveryOptions, coverage: 'complete' | 'partial'): RelationDelivery {
   const { characters, edgeCap } = limits(options);
   const fit = (status: RelationDelivery['status'], edges: DeliveredRelation[]) => fitRelationDelivery({
     scope: 'provided_items', status, edges, selectionOmissions: [...new Set(options.selectionOmissions ?? [])].sort(),
@@ -71,7 +75,7 @@ export function packRelationDelivery(rows: readonly StoredRelation[], options: R
     const left = JSON.stringify(a), right = JSON.stringify(b);
     return left < right ? -1 : left > right ? 1 : 0;
   });
-  return fit('complete', edges);
+  return fit(coverage, edges);
 }
 
 /** Old deliveries without a reconstructable relation snapshot must not claim completeness. */
@@ -87,9 +91,9 @@ export function legacyRelationDelivery(options: RelationDeliveryOptions = {}): R
 
 /**
  * One statement owns the SQLite read snapshot, including selected-revision checks.
- * CROSS JOIN fixes the loop order: at most n² endpoint-pair index seeks (n <= 1000),
- * rather than scanning an unbounded outgoing adjacency list. No global sort/count.
- * LIMIT cap+1 bounds materialized edges, not the claim about internal scan work.
+ * Each pass makes at most n² endpoint-pair index seeks (n <= 1000). Only a
+ * cap+1 probe that overflows enables the second, contradiction-only pass.
+ * CROSS JOIN keeps the gate and endpoints outside the indexed link lookup.
  */
 export function readRelationDelivery(database: SqliteDatabase, items: readonly ProvidedRelationItem[],
   options: RelationDeliveryOptions = {}): RelationDelivery {
@@ -101,19 +105,25 @@ export function readRelationDelivery(database: SqliteDatabase, items: readonly P
     throw new KiokukoError('VALIDATION_ERROR', 'Provided relation endpoints are invalid');
   }
   if (items.length === 0) return packRelationDelivery([], options);
-  const sql = 'WITH selected(id, workspace, revision) AS (VALUES ' + items.map(() => '(?,?,?)').join(',') + '), '
-    + 'current AS (SELECT s.id, e.workspace, e.current_revision FROM selected s JOIN entries e ON e.id=s.id), '
+  // Keep the capped subset stable even when callers enumerate the same items in a different order.
+  const selected = [...items].sort((a, b) => a.entryId < b.entryId ? -1 : a.entryId > b.entryId ? 1 : 0);
+  const linkColumns = 'a.id from_id, a.workspace from_workspace, b.id to_id, b.workspace to_workspace, l.relation ';
+  const linkPairs = 'current a CROSS JOIN current b CROSS JOIN entry_links l WHERE l.from_entry_id=a.id AND l.to_entry_id=b.id ';
+  const sql = 'WITH selected(id, workspace, revision) AS (VALUES ' + selected.map(() => '(?,?,?)').join(',') + '), '
+    + 'current AS MATERIALIZED (SELECT s.id, e.workspace, e.current_revision FROM selected s CROSS JOIN entries e ON e.id=s.id), '
     + 'invalid AS (SELECT 1 FROM selected s LEFT JOIN current e ON e.id=s.id '
     + 'WHERE e.id IS NULL OR (s.workspace IS NOT NULL AND s.workspace<>e.workspace) '
     + 'OR (s.revision IS NOT NULL AND s.revision<>e.current_revision) LIMIT 1), '
-    + 'links AS (SELECT a.id from_id, a.workspace from_workspace, b.id to_id, b.workspace to_workspace, l.relation '
-    + 'FROM current a CROSS JOIN current b CROSS JOIN entry_links l '
-    + 'WHERE l.from_entry_id=a.id AND l.to_entry_id=b.id LIMIT ?) '
+    + 'links AS MATERIALIZED (SELECT ' + linkColumns + 'FROM ' + linkPairs + 'LIMIT ?), '
+    + 'overflow AS (SELECT 1 FROM links LIMIT 1 OFFSET ?), '
+    + 'contradictions AS MATERIALIZED (SELECT ' + linkColumns + 'FROM overflow CROSS JOIN ' + linkPairs + "AND l.relation='contradicts' LIMIT ?) "
     + "SELECT 'invalid' kind, '' from_id, '' from_workspace, '' to_id, '' to_workspace, '' relation FROM invalid "
-    + "UNION ALL SELECT 'edge' kind, from_id, from_workspace, to_id, to_workspace, relation FROM links";
-  const rows = database.prepare(sql).all<StoredRelation>(...items.flatMap(item => [item.entryId, item.workspace ?? null, item.revision ?? null]), edgeCap + 1);
+    + "UNION ALL SELECT 'edge', * FROM links WHERE NOT EXISTS (SELECT 1 FROM contradictions) "
+    + "UNION ALL SELECT 'priority', * FROM contradictions";
+  const rows = database.prepare(sql).all<StoredRelation>(...selected.flatMap(item => [item.entryId, item.workspace ?? null, item.revision ?? null]),
+    edgeCap + 1, edgeCap, edgeCap);
   if (rows.some(row => row.kind === 'invalid')) throw new KiokukoError('CONFLICT', 'Provided items changed before relation delivery');
-  return packRelationDelivery(rows, options);
+  return packStoredRelations(rows, options, rows[0]?.kind === 'priority' ? 'partial' : 'complete');
 }
 
 interface ModelMemoryItem {

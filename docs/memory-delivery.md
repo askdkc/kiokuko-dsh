@@ -10,7 +10,9 @@ The default memory body budget is **16,000 Unicode code points**, not tokens or 
 
 Supported directed relation types are `supports`, `contradicts`, `derived_from` and `related_to`. When the complete envelope exceeds the character budget, `partial` delivers a nonempty subset. The packer considers `contradicts` first, then the remaining links, in deterministic order within each group. It skips any link too large for the remaining space. A partial result can omit contradictions.
 
-`omitted_budget` indicates that no links could be delivered within the budget. Exceeding the edge cap still yields `omitted_edge_cap`, since the database read stops before it can establish which contradictions exist. Unknown types within the cap yield `omitted_unknown_type`. Legacy receipts or cut Deep snapshots yield `omitted_legacy`. All four omission statuses have an empty `edges` array.
+The database first reads up to one link beyond the edge cap. On overflow, it looks up only `contradicts` links between the same items, up to the edge cap. Both passes and the workspace and revision checks share one SQLite snapshot. Each pass probes at most one indexed pair per ordered pair of provided items. The retry applies the same character budget and always reports `partial` when it delivers any links, even if every contradiction fits.
+
+An overflow with no contradictions yields `omitted_edge_cap`. Packing an over-cap snapshot without database access also retains this status. If no candidate fits the character budget, the status is `omitted_budget`. Unknown types within the cap yield `omitted_unknown_type`. Legacy receipts or cut Deep snapshots yield `omitted_legacy`. All four omission statuses have an empty `edges` array.
 
 Final request filtering removes links to excluded items and records `final_filter`. Filtering a partial snapshot preserves `partial` while any links can still be shown and yields `omitted_budget` if none remain. Only a fresh database read can establish complete coverage after partial delivery.
 

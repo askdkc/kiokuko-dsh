@@ -31,6 +31,62 @@ test('stored typed links retain direction and cover only the exact provided iden
     assert.throws(() => readRelationDelivery(db, [{ entryId: entries[0]!.id, workspace: 'project:foreign' }]))
   } finally { db.close() }
 })
+test('edge overflow finds contradictions beyond the initial probe in the same provided set', () => {
+  const { db } = fixture()
+  try {
+    const items = Array.from({ length: 14 }, (_, i) => {
+      const entry = recordEntry(db, { workspace: 'project:test', kind: 'reference', title: String(i), body: String(i), createdBy: 'test' })
+      return { entryId: entry.id, workspace: entry.workspace, revision: entry.revision, title: entry.title, summary: null, bodyPreview: entry.title }
+    }).sort((a, b) => a.entryId.localeCompare(b.entryId))
+    const outside = items.pop()!
+    const link = db.prepare('INSERT INTO entry_links VALUES(?,?,?,?,?)')
+    const pairs = items.flatMap(from => items.filter(to => to !== from).map(to => [from, to] as const))
+    for (const [from, to] of pairs.slice(0, 128)) link.run(from.entryId, to.entryId, 'supports', '2026-10-18', 'test')
+    const options = { relationCharacterBudget: 100_000, selectionOmissions: ['item_limit'] as const }
+    const atCap = readRelationDelivery(db, items, options)
+    assert.equal(atCap.status, 'complete')
+    assert.equal(atCap.edges.length, 128)
+    link.run(items[0]!.entryId, outside.entryId, 'contradicts', '2026-10-18', 'test')
+    const [from, to] = pairs[128]!
+    link.run(from.entryId, to.entryId, 'supports', '2026-10-18', 'test')
+    const omitted = readRelationDelivery(db, items, options)
+    assert.equal(omitted.status, 'omitted_edge_cap')
+    assert.deepEqual(omitted.edges, [])
+
+    const last = items.at(-1)!
+    link.run(last.entryId, to.entryId, 'contradicts', '2026-10-18', 'test')
+    const partial = readRelationDelivery(db, items, options)
+    assert.equal(partial.status, 'partial')
+    assert.deepEqual(partial.selectionOmissions, ['item_limit'])
+    assert.deepEqual(partial.edges, [{ from: { workspace: last.workspace, entryId: last.entryId },
+      to: { workspace: to.workspace, entryId: to.entryId }, type: 'contradicts' }])
+    const relationCharacterBudget = relationDeliveryCharacterCount(partial)
+    assert.deepEqual(readRelationDelivery(db, items, { ...options, relationCharacterBudget }), partial)
+    assert.equal(readRelationDelivery(db, items, { ...options, relationCharacterBudget: relationCharacterBudget - 1 }).status, 'omitted_budget')
+    const context = serializeModelMemoryContext({ items, relationDelivery: partial, relationCharacterBudget })
+    assert.deepEqual(JSON.parse(normalizeStoredModelContext(context)).relationDelivery, partial)
+    assert.match(renderModelRelations(partial), /edge cap/)
+    assert.throws(() => readRelationDelivery(db, [...items.slice(0, -1), { ...last, revision: last.revision + 1 }]), { code: 'CONFLICT' })
+  } finally { db.close() }
+})
+test('the contradiction retry respects a smaller edge cap and never claims complete coverage', () => {
+  const { db } = fixture()
+  try {
+    const items = ['a', 'b', 'c'].map(title => {
+      const entry = recordEntry(db, { workspace: 'project:test', kind: 'reference', title, body: title, createdBy: 'test' })
+      return { entryId: entry.id }
+    })
+    for (const item of items.slice(1)) {
+      db.prepare('INSERT INTO entry_links VALUES(?,?,?,?,?)').run(items[0]!.entryId, item.entryId, 'contradicts', '2026-10-18', 'test')
+    }
+    const options = { relationEdgeCap: 1 }
+    const partial = readRelationDelivery(db, items, options)
+    assert.equal(partial.status, 'partial')
+    assert.equal(partial.edges.length, 1)
+    assert.equal(partial.edges[0]!.type, 'contradicts')
+    assert.deepEqual(readRelationDelivery(db, [...items].reverse(), options), partial)
+  } finally { db.close() }
+})
 test('relation JSON uses a separate Unicode budget with exact thresholds and explicit omissions', () => {
   const complete = packRelationDelivery([row()])
   const count = Array.from(JSON.stringify({relationDelivery:complete})).length
