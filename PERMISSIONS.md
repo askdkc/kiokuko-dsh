@@ -63,6 +63,13 @@ Skill collisions before mounting its runtime; it does not rewrite `AGENTS.md`.
   Repository identity, run identity, lease, revision, and integrity mismatches
   fail closed.
 
+
+Registered DSH MCP tools do not require Kiokuko memory, a Goal, or
+`prepare_requested_work` merely to run. The host still resolves the current
+tool definition and applies its normal permissions, approval and cancellation.
+This exemption does not start a server, grant credentials, or authorize a
+protected parent workflow or any nested program.
+
 ## Processes and network
 
 - Resolved, enabled typed request candidates are compared with the original

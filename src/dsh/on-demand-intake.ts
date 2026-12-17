@@ -93,7 +93,7 @@ export const TASK_PREPARE_TOOL = 'prepare_requested_work'
 const NATIVE_DELEGATION_GUIDANCE =
   'Native delegation requires a prepared parent task: before subagent or subagent_fork, call prepare_requested_work with requestIntent interpreted from the original user request and evidenceRefs from the current host context. Reuse an already prepared current parent task. This binds child ownership and Stop; it is not a memory review or a requirement for ordinary direct editing. Do not infer the request action from the delegation tool name, invent a Goal, or ask the child to prepare the parent task. If preparation is unavailable, continue authorized work directly without delegation; never bypass a denial or unresolved clarification.'
 export const ON_DEMAND_GUIDANCE = NATIVE_DELEGATION_GUIDANCE + ' ' +
-  'The original user request may be answered now without selecting a task category. Ordinary native Bash needs no memory, Goal or prepare_requested_work round trip. Unowned native write/edit and PTC calls also need no task record; native permissions and human Stop remain authoritative. For ordinary work with Lisp selected, call the registered Lisp tools directly; do not call prepare_requested_work, create_goal or memory-review tools merely to start or finish the task. The host compacts terminal turns into tagged memory in the background. Registered root Lisp tools delegate to the Lisp runtime without an optional preparation round trip; foreground processes use native Bash permissions, sandbox, approval and Stop. Owned effects require current task authority. Explicitly enrolled protected work also follows its execution protocol. Preserve the original utterance, every requested action, negation, quotation, target uncertainty, and current-session references; never replace it with a model rewrite. Use only the supplied active Goal and proposal references from this exact native session, never another chat. Classify relation as new, same_scope_continuation, scope_change, or unknown, and action as answer, research, verify, change, operate, or unknown; do not infer either from a fixed phrase or tool name. “Check how it behaves” is verification/research even when the next tool is Bash. This interpretation grants no native permission. When the decision provider is unavailable, abstains, or returns unknown, interpret the same context in the main model; ask the user only if the action or referenced target remains unclear, and preserve active work while waiting. Native read, glob, grep, web_search and web_fetch demands can gather evidence without preparation. When browse is available and the user asks to inspect or summarize a URL, open it with browse first and read the rendered page body under native permissions. This needs no task preparation. Do not call prepare_requested_work merely to read a plan or inspect files. prepare_requested_work accepts either the legacy taskType alone or a requestIntent with exact evidenceRefs from the supplied context. taskOperation is optional and describes a transition of an existing activeTask, not starting the requested work itself. Omit taskOperation when activeTask is null or the request does not ask for a state transition; it never accepts a rewritten task or target and never changes native permissions. Installed Skill reads need no preparation and do not activate execution. Do not prepare work merely to load a skill. Plan, cancellation, memory-owner and execution ownership still apply. Optional coding records are not execution conditions. If only run_code is exposed, use the exact preparation-only carrier returned by this tool contract; the host intercepts it without evaluating code.'
+  'The original user request may be answered now without selecting a task category. Ordinary native Bash and DSH-registered MCP calls need no memory, Goal or prepare_requested_work round trip. MCP still follows native permissions, approvals and Stop. Unowned native write/edit and PTC calls also need no task record; native permissions and human Stop remain authoritative. For ordinary work with Lisp selected, call the registered Lisp tools directly; do not call prepare_requested_work, create_goal or memory-review tools merely to start or finish the task. The host compacts terminal turns into tagged memory in the background. Registered root Lisp tools delegate to the Lisp runtime without an optional preparation round trip; foreground processes use native Bash permissions, sandbox, approval and Stop. Owned effects require current task authority. Explicitly enrolled protected work also follows its execution protocol. Preserve the original utterance, every requested action, negation, quotation, target uncertainty, and current-session references; never replace it with a model rewrite. Use only the supplied active Goal and proposal references from this exact native session, never another chat. Classify relation as new, same_scope_continuation, scope_change, or unknown, and action as answer, research, verify, change, operate, or unknown; do not infer either from a fixed phrase or tool name. “Check how it behaves” is verification/research even when the next tool is Bash. This interpretation grants no native permission. When the decision provider is unavailable, abstains, or returns unknown, interpret the same context in the main model; ask the user only if the action or referenced target remains unclear, and preserve active work while waiting. Native read, glob, grep, web_search and web_fetch demands can gather evidence without preparation. When browse is available and the user asks to inspect or summarize a URL, open it with browse first and read the rendered page body under native permissions. This needs no task preparation. Do not call prepare_requested_work merely to read a plan or inspect files. prepare_requested_work accepts either the legacy taskType alone or a requestIntent with exact evidenceRefs from the supplied context. taskOperation is optional and describes a transition of an existing activeTask, not starting the requested work itself. Omit taskOperation when activeTask is null or the request does not ask for a state transition; it never accepts a rewritten task or target and never changes native permissions. Installed Skill reads need no preparation and do not activate execution. Do not prepare work merely to load a skill. Plan, cancellation, memory-owner and execution ownership still apply. Optional coding records are not execution conditions. If only run_code is exposed, use the exact preparation-only carrier returned by this tool contract; the host intercepts it without evaluating code.'
 const ACTION_TYPES: readonly TaskType[] = TASK_TYPES.filter(
   (type) => type !== 'chat',
 )
@@ -390,6 +390,14 @@ function unownedNativeTool(execution: Execution): boolean {
   return UNOWNED_NATIVE_TOOLS.has(execution.name) || nativeEvidenceRead(execution) ||
     browseToolEffect(execution.name, execution.arguments) === 'process'
 }
+/** Match the host-resolved definition in DSH's MCP namespace, never model arguments
+ * or server annotations. This is an intake route, not provider authentication. */
+function nativeMcpDefinition(execution: Execution, registered: Definition): boolean {
+  return registered === execution.definition &&
+    registered.name === execution.name &&
+    (/^mcp__[A-Za-z0-9_-]{1,32}__[A-Za-z0-9_-]+$/u.test(registered.name) ||
+      ['list_mcp_resources', 'list_mcp_resource_templates', 'read_mcp_resource'].includes(registered.name))
+}
 function denied(reason: string): { kind: 'deny'; reason: string } {
   return { kind: 'deny', reason }
 }
@@ -517,6 +525,7 @@ export class OnDemandIntake {
       nativeUnownedDigest?: string
       nativeCommandDigest?: string
       nativeLispDigest?: string
+      nativeMcpDigest?: string
     }
   >()
   readonly #executorTransports = new WeakMap<
@@ -1335,6 +1344,11 @@ export class OnDemandIntake {
     } catch {
       return undefined
     }
+  }
+  private matchesMcpProof(execution: Execution, digest: string): boolean {
+    const actual = this.definition(execution)
+    return actual !== undefined && nativeMcpDefinition(execution, actual) &&
+      canonicalContentHash(execution.arguments) === digest
   }
   /** Bind a reserved PTC transport only after its actual provider projects it.
    * The runtime function is an identity check; dispatch still belongs to DSH.
@@ -3077,6 +3091,17 @@ export class OnDemandIntake {
           }
           try {
             this.assertCurrent(state)
+            if (nativeMcpDefinition(execution, actual)) {
+              this.#executions.set(execution, {
+                turn: state,
+                execute: actual.execute,
+                nativeMcpDigest: canonicalContentHash(execution.arguments),
+              })
+              const decision = await next()
+              return decision?.kind === 'cancel'
+                ? denied('Native tool policy cancelled this call')
+                : decision
+            }
             if (
               state.confirmationResume &&
               execution.name !== TASK_PREPARE_TOOL &&
@@ -3306,6 +3331,12 @@ export class OnDemandIntake {
             state.input.signal,
             this.#lifecycle.signal,
           ])
+          if (proof.nativeMcpDigest !== undefined) {
+            if (!this.matchesMcpProof(execution, proof.nativeMcpDigest))
+              throw new Error('Native MCP definition or arguments changed')
+            execution.signal.throwIfAborted()
+            return next()
+          }
           if (proof.nativeCommandDigest !== undefined) {
             if (!this.nativeCommand(execution))
               throw new Error('Native command identity or arguments changed')
@@ -3507,6 +3538,10 @@ export class OnDemandIntake {
           ['closed', 'stale', 'capturing'].includes(state.status)
         )
           return 'Tool execution has no current on-demand preparation'
+        if (proof.nativeMcpDigest !== undefined)
+          return this.matchesMcpProof(execution, proof.nativeMcpDigest)
+            ? undefined
+            : 'Native MCP definition or arguments changed'
         if (proof.nativeCommandDigest !== undefined)
           return this.nativeCommand(execution)
             ? undefined
