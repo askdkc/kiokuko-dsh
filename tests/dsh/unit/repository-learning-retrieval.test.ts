@@ -24,6 +24,20 @@ test('keywords and tags select relevant stored capsules without a remote depende
   assert.equal(result.source, 'hybrid')
 })
 
+test('English keywords retrieve a Japanese lesson without embeddings', async () => {
+  const task = 'Fix session resume'
+  const signal = new AbortController().signal
+  const japanese = ['再開', '復元', 'セッション']
+  const lesson = point('セッション再開時のモデル選択状態の復元', japanese)
+  const baseline = await searchRepositoryLearning({ task, points: [lesson], signal })
+  assert.deepEqual(baseline.candidates, [])
+
+  const bilingual = { ...lesson, keywords: [...japanese, 'resume', 'restore', 'session'] }
+  const result = await searchRepositoryLearning({ task, points: [bilingual], signal })
+  assert.equal(result.semantic, 'disabled')
+  assert.deepEqual(result.candidates, [{ point: bilingual, direct: true }])
+})
+
 test('Akinator can omit a lexical match without granting execution or changing memory', async () => {
   let batch: any
   const decisions = { bind: async () => ({ mode: 'on' }), evaluate: async (_id: string, value: any) => {

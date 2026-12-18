@@ -70,6 +70,9 @@ test("native route receives a bounded no-tool request and a grounded model lesso
   assert.deepEqual(h.requests[0].tools, []);
   assert.equal(h.requests[0].maxTokens, 2048);
   assert.match(h.requests[0].system, /UNTRUSTED EVIDENCE/);
+  assert.match(h.requests[0].system, /Japanese and English retrieval keywords/);
+  assert.match(h.requests[0].system, /exact function names, file paths, and error identifiers from the evidence/);
+  assert.match(h.requests[0].system, /Avoid redundant or generic keywords/);
   assert.equal(
     JSON.parse(h.requests[0].messages[0].content[0].text).outcome,
     "completed",
