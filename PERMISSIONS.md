@@ -63,6 +63,13 @@ Skill collisions before mounting its runtime; it does not rewrite `AGENTS.md`.
   Repository identity, run identity, lease, revision, and integrity mismatches
   fail closed.
 
+## MCP tools
+
+Call the exact tool name DSH exposes to the current agent. For example, the
+`astrally` server's `astrally_guide` tool appears as
+`mcp__astrally__astrally_guide`. Call it with `{}` to list guides. If it
+appears only in the on-demand catalog, call `mcp__astrally__load_tools`
+with `{"tools":["astrally_guide"]}` first and use the returned tool name.
 
 Registered DSH MCP tools do not require Kiokuko memory, a Goal, or
 `prepare_requested_work` merely to run. The host still resolves the current

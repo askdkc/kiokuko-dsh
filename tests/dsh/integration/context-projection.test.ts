@@ -135,6 +135,8 @@ for (const mode of ['system', 'no-system', 'deferred'] as const) {
       const stable = 'The original user request may be answered now without selecting a task category.'
       const rendered = [...sections.map(section => typeof section.text === 'function' ? section.text({agent:turn.input.agent}) : section.text), dynamic].join('\n')
       assert.equal(rendered.split(stable).length - 1, 1, 'Stable guidance is delivered exactly once')
+      assert.equal(rendered.split('Call registered MCP tools directly').length - 1, 1)
+      assert.match(rendered, /on-demand tools.*load_tools/)
       assert.equal(dynamic.includes(stable), mode !== 'system')
       assert.match(dynamic, /"requiredReferences":\["message:[a-f0-9]{64}"/, 'Current request reference is preserved')
       assert.ok(dynamic.includes('advisory only'), 'Reference data is not execution permission')
