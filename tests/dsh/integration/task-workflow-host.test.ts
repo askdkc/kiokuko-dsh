@@ -1,7 +1,7 @@
 import { createFixtureSession } from '../helpers/session-modules.mjs'
 import { toolSchemas } from '../../../src/dsh/tool-registry.js'
 import { answerFixtureScope } from '../helpers/intake-fixture.js'
-import { mountNativeTools, mountToolExecutor, executeNativeTool } from '../helpers/native-tools.js'
+import { mountNativeTools, mountPromptProjections, mountToolExecutor, executeNativeTool } from '../helpers/native-tools.js'
 /** SQLite host service and native tool dispatch; the Skill inventory is a fixture,
  * not evidence about a model provider or the full plugin startup. */
 import assert from 'node:assert/strict'
@@ -222,7 +222,7 @@ test('native task schema streams through the managed OpenCode Go route while hos
   const intake = new OnDemandIntake({ validate: async () => {}, existing: async () => false, classify: async () => ({ deferInference: true }),
     prepare: async () => { throw new Error('Schema probe must not prepare a task') }, ready: () => false })
   try {
-    fibers.push(await ctx.plugin((await load('dsh-session-projection')).default, {}))
+    await mountPromptProjections(ctx, packages, fibers)
     fibers.push(await ctx.plugin(prompt.default, {}))
     await mountNativeTools(ctx, tools, packages, fibers)
     disposeSurface = mountTaskWorkflowSurface(ctx, new DshTaskWorkflow({ ...f.options, demand: intake }), intake)
@@ -300,7 +300,7 @@ for (const mode of ['native', 'ptc'] as const) test(`${mode}: actual task contro
   let disposeSurface: (() => void) | undefined, disposeOwned: (() => Promise<void>) | undefined, restoreRuntime: (() => void) | undefined
   let intake: OnDemandIntake | undefined, programs = 0, writes = 0
   try {
-    fibers.push(await ctx.plugin((await load('dsh-session-projection')).default, {}))
+    await mountPromptProjections(ctx, packages, fibers)
     fibers.push(await ctx.plugin(prompt.default, {}))
     if (mode === 'ptc') {
       for (const name of ['dsh-fs-local', 'dsh-working-directory', 'dsh-subprocess-local', 'dsh-sandbox-local', 'dsh-sandbox-policy', 'dsh-ptc-runtime-node']) {

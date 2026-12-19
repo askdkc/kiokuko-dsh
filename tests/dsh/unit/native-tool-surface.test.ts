@@ -1,4 +1,5 @@
 import { captureToolStep } from '../../../src/dsh/tool-registry.js'
+import { mountPromptProjections } from '../helpers/native-tools.js'
 import { toolSchemas } from '../../../src/dsh/tool-registry.js'
 import { stableLispCapabilities } from '../../../src/dsh/lisp-service-key.js'
 import assert from 'node:assert/strict'
@@ -17,7 +18,7 @@ test('native projection is per-agent, preserves the bound catalog and restores i
   const ctx = new Context()
   const scopes: any[] = []
   try {
-    await ctx.plugin((await load('dsh-session-projection')).default)
+    await mountPromptProjections(ctx, packages, [])
     await ctx.plugin(Prompt)
     await ctx.plugin(Tools)
     await ctx.plugin(await load('dsh-tool-registry-native'))

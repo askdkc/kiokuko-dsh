@@ -3,7 +3,7 @@ import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 
 /** Minimal test hosts must provide the registry used for prompt admission. */
-async function mountPromptProjections(ctx: any, packages: string, fibers: any[]): Promise<void> {
+export async function mountPromptProjections(ctx: any, packages: string, fibers: any[]): Promise<void> {
   if (ctx.get('sessionProjections')) return
   const projection = await import(pathToFileURL(join(packages, '@deepseek-ai/dsh-session-projection/lib/index.js')).href)
   if (projection.default.inject?.includes('sessionData') && !ctx.get('sessionData')) {

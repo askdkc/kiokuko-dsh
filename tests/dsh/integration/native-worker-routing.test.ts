@@ -47,9 +47,12 @@ async function waitBounded(promise: Promise<unknown>, failure: string, timeoutMs
     await Promise.race([promise, new Promise((_, reject) => { timer = setTimeout(() => reject(new Error(failure)), timeoutMs) })])
   } finally { if (timer) clearTimeout(timer) }
 }
+const workerTimeoutMs = 120_000
 for (const mode of ['foreground', 'parallel', 'parallel-staggered', 'fork', 'failure', 'lisp', 'same-head', 'same-head-effort', 'revoked-child-tool',
   ...(process.env.KIOKUKO_REQUIRE_LISP_RUNTIME === '1' ? ['lisp-workers' as const] : [])] as const) test(`selected head/worker pair runs native standard ${mode} without child intake`, {
-  skip: current ? false : 'requires the canonical current DSH runtime', timeout: 120_000,
+  skip: current ? false : 'requires the canonical current DSH runtime',
+  // Only the first case loads the full DSH plugin graph cold on hosted macOS.
+  timeout: process.platform === 'darwin' && mode === 'foreground' ? 300_000 : workerTimeoutMs,
 }, async t => {
   const [cordis, appBoot, llm, session, cmdline] = await Promise.all([
     import(moduleUrl('cordis')), import(moduleUrl('dsh-app-boot')),
@@ -313,7 +316,7 @@ for (const mode of ['foreground', 'parallel', 'parallel-staggered', 'fork', 'fai
         }
       } finally { releaseChildren?.(); releaseSecondChild?.() }
     }
-    await parent.agent.whenIdle()
+    await waitBounded(parent.agent.whenIdle(), 'Parent did not settle after worker launch', workerTimeoutMs)
     await waitBounded(childrenFinished, 'Continuable children did not settle: ' + JSON.stringify(parent.agent.session.snapshotEvents().filter((event: any) => ['agent/error','turn/end','tool/result'].includes(event.type)).map((event: any) => event.data)))
     assert.ok(requests.some(request => request.sessionId !== 'standard-parent'),
       `real child LLM request must occur: ${JSON.stringify({ ended, workerErrors, requests: requests.map(request => ({ sessionId: request.sessionId, tools: request.tools?.map((tool: any) => tool.name) })), questions: questions.map(request => request.questions?.map((question: any) => ({ id: question.id, options: question.options?.map((option: any) => option.label) }))), events: parent.agent.session.snapshotEvents().filter((event: any) => event.type === 'tool/result' || event.type === 'tool/call').map((event: any) => event.data) })}`)

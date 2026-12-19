@@ -1,6 +1,6 @@
 import { createFixtureSession } from '../helpers/session-modules.mjs'
 import {
-  mountNativeTools,
+  mountPromptProjections,
   mountToolExecutor,
   executeNativeTool,
 } from '../helpers/native-tools.js'
@@ -105,7 +105,7 @@ for (const mode of ['native', 'ptc'] as const)
           }),
         )
         try {
-          fibers.push(await ctx.plugin((await load('dsh-session-projection')).default, {}))
+          await mountPromptProjections(ctx, packages, fibers)
           fibers.push(await ctx.plugin(prompt.default, {}))
           if (mode === 'ptc') {
             for (const name of [
@@ -412,9 +412,9 @@ test(
       ready = false,
       admissions = 0
     try {
+      await mountPromptProjections(ctx, packages, fibers)
       fibers.push(await ctx.plugin(prompt.default, {}))
       for (const name of [
-        'dsh-session-projection',
         'dsh-fs-local',
         'dsh-working-directory',
         'dsh-subprocess-local',

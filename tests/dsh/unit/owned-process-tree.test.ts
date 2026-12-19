@@ -26,8 +26,9 @@ for (const mode of ['child', 'detached', 'grandchild', 'orphan', 'crash', 'uncon
   test(`owned supervisor cleans up ${mode}`, {timeout: 12000}, async () => {
     const cwd = mkdtempSync(join(tmpdir(), 'owned-tree-'))
     const leaf = 'setTimeout(()=>{},15000)'
-    const branch = `const c=require('node:child_process').spawn(process.execPath,['-e',${JSON.stringify(leaf)}],{detached:true,stdio:'ignore'});console.log(c.pid);c.unref();${mode === 'orphan' ? '' : leaf}`
-    const root = mode === 'child' || mode === 'unconfirmed' ? 'console.log(process.pid);'+leaf
+    // The PID is a wire value. FORCE_COLOR decorates numbers passed to console.log.
+    const branch = `const c=require('node:child_process').spawn(process.execPath,['-e',${JSON.stringify(leaf)}],{detached:true,stdio:'ignore'});console.log(String(c.pid));c.unref();${mode === 'orphan' ? '' : leaf}`
+    const root = mode === 'child' || mode === 'unconfirmed' ? 'console.log(String(process.pid));'+leaf
       : mode === 'grandchild' ? `require('node:child_process').spawn(process.execPath,['-e',${JSON.stringify(branch)}],{stdio:'inherit',detached:true});${leaf}`
       : branch
     const launch = {command:process.execPath, args:['-e', root], cwd, group:true, report:true}
