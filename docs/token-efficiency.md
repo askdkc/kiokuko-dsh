@@ -23,6 +23,22 @@ Keep `prefix_reuse` for normal use until paired real-model evaluations confirm m
 
 Explicit hosts must implement `configureEfficiency` to accept non-default settings; unsupported settings fail visibly rather than appearing enabled. Native adapters expose this interface. The finalizer must be configured before starting or scheduling it.
 
+## Cache hit rate by model
+
+`host.efficiency.snapshot().cacheByModel` groups the retained observations by provider and model. Each row covers all tasks for that pair. Evicted calls leave the totals when they leave `observations`.
+
+```ts
+const rows = host.efficiency?.snapshot().cacheByModel ?? []
+console.table(rows.map(({ provider, model, includedCalls, excludedCalls, providerCacheHitRate }) => ({
+  provider, model, includedCalls, excludedCalls,
+  hitRate: providerCacheHitRate === null ? 'unknown' : `${(providerCacheHitRate * 100).toFixed(2)}%`,
+})))
+```
+
+`providerCacheHitRate` is the sum of `cacheReadTokens` divided by the sum of `logicalInputTokens` across `includedCalls`. For example, a call with 97,000 cached tokens out of 100,000 and a call with 0 out of 100 yield 97,000 / 100,100 (96.90%). The snapshot returns the unrounded fraction.
+
+`excludedCalls` counts calls with missing or invalid input counters, zero logical input, or an unknown model. A missing provider stays in a separate `null` provider group. A row with no measurable calls has null totals and rate. A measured call with no cache reads contributes its full input and zero reads. If a token total exceeds JavaScript's safe integer range, that total is null and the rate still uses all measured calls.
+
 ## Verification
 
 ```sh

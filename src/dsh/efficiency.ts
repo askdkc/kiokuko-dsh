@@ -84,6 +84,48 @@ export function modelLabel(value: unknown): string | null {
   return typeof value === 'string' && value.length <= 256 && /^[\w./:@+-]+$/u.test(value) && findSecret(value) === undefined ? value : null
 }
 
+interface ModelCacheTotals {
+  provider: string | null
+  model: string | null
+  includedCalls: number
+  excludedCalls: number
+  cacheReadTokens: bigint
+  logicalInputTokens: bigint
+}
+
+/** Derive rates from the same retained calls as the snapshot, including calls with no measurable usage. */
+function cacheByModel(records: readonly EfficiencyObservation[]) {
+  const groups = new Map<string, ModelCacheTotals>()
+  for (const { provider, model, usage } of records) {
+    const key = JSON.stringify([provider, model])
+    let group = groups.get(key)
+    if (!group) {
+      group = { provider, model, includedCalls: 0, excludedCalls: 0, cacheReadTokens: 0n, logicalInputTokens: 0n }
+      groups.set(key, group)
+    }
+    const { logicalInputTokens: input, cacheReadTokens: read } = usage
+    if (model === null || input === null || input <= 0 || read === null
+      || !Number.isSafeInteger(input) || !Number.isSafeInteger(read) || read < 0 || read > input) {
+      group.excludedCalls++
+      continue
+    }
+    group.includedCalls++
+    group.cacheReadTokens += BigInt(read)
+    group.logicalInputTokens += BigInt(input)
+  }
+  return Array.from(groups.values(), ({ provider, model, includedCalls, excludedCalls, cacheReadTokens, logicalInputTokens }) => {
+    // Valid per-call counters can sum beyond the safe integer range of a JSON number.
+    const read = Number(cacheReadTokens)
+    const input = Number(logicalInputTokens)
+    return Object.freeze({
+      provider, model, includedCalls, excludedCalls,
+      cacheReadTokens: includedCalls && Number.isSafeInteger(read) ? read : null,
+      logicalInputTokens: includedCalls && Number.isSafeInteger(input) ? input : null,
+      providerCacheHitRate: includedCalls ? read / input : null,
+    })
+  })
+}
+
 /** Evaluation-only, bounded numeric observations. No prompts, files, timers or DB writes. */
 export class DshEfficiencyObserver {
   readonly #records: EfficiencyObservation[] = []
@@ -116,7 +158,8 @@ export class DshEfficiencyObserver {
     return { format: 'dsh.efficiency.v1', coverage: 'observed_only', providerInternalRetries: 'unknown',
       wirePayloadConfirmed: false, tokenizer: null, evicted: this.#evicted, unattributed: this.#unattributed,
       observationErrors: this.#errors, streamCallsStarted: this.#started, activeStreams: this.#active,
-      discardedAfterClose: this.#discardedAfterClose, observations: [...this.#records], continuity: [...this.#continuity] } as const
+      discardedAfterClose: this.#discardedAfterClose, observations: [...this.#records],
+      cacheByModel: cacheByModel(this.#records), continuity: [...this.#continuity] } as const
   }
   close(): void { this.#closed = true }
   unavailable(): void { this.#errors++; this.close() }

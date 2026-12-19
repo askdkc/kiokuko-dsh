@@ -45,6 +45,10 @@ test('stream observer is transparent, replaces cumulative usage and keeps distin
   assert.notEqual(snapshot.observations[0]!.callId, snapshot.observations[1]!.callId)
   assert.equal(snapshot.observations[0]!.usage.outputTokens, 6)
   assert.equal(snapshot.observations[0]!.usage.logicalInputTokens, 7)
+  assert.deepEqual(snapshot.cacheByModel, [{
+    provider: 'mock', model: 'mock', includedCalls: 2, excludedCalls: 0,
+    cacheReadTokens: 6, logicalInputTokens: 14, providerCacheHitRate: 3 / 7,
+  }])
   assert.equal(JSON.stringify(snapshot).includes('DO NOT STORE'), false)
   await finalizationObservationScope.run(true, () => collect(observer.stream(request, { sessionId: 'session', task: 'main' }, next)))
   assert.equal(observer.snapshot().observations.length, 2, 'owned auxiliary call is not counted twice')
@@ -55,6 +59,60 @@ test('stream observer is transparent, replaces cumulative usage and keeps distin
   observer.close()
   await collect(observer.stream(request, { sessionId: 'session', task: 'main' }, next))
   assert.equal(observer.snapshot().evicted, 1)
+})
+
+test('model cache rates weight retained input tokens and separate providers', () => {
+  const observer = new DshEfficiencyObserver(4)
+  assert.deepEqual(observer.snapshot().cacheByModel, [])
+  const record = (provider: string, model: string, usage: unknown) => observer.record({
+    sessionId: 's', task: 'main', callId: 'call', provider, model, request: null,
+    usage: normalizeDshUsage(usage), status: 'completed', durationMs: 1,
+  })
+  record('a', 'shared', { inputTokens: 100, cacheReadTokens: 0, cacheWriteTokens: 0 })
+  record('b', 'shared', { inputTokens: 0, cacheReadTokens: 100, cacheWriteTokens: 0 })
+  record('a', 'shared', { inputTokens: 2_000, cacheReadTokens: 97_000, cacheWriteTokens: 1_000 })
+  record('a', 'shared', { inputTokens: 1_000_000, cacheReadTokens: 900_000 })
+  const before = observer.snapshot()
+  assert.deepEqual(before.cacheByModel, [
+    { provider: 'a', model: 'shared', includedCalls: 2, excludedCalls: 1,
+      cacheReadTokens: 97_000, logicalInputTokens: 100_100, providerCacheHitRate: 97_000 / 100_100 },
+    { provider: 'b', model: 'shared', includedCalls: 1, excludedCalls: 0,
+      cacheReadTokens: 100, logicalInputTokens: 100, providerCacheHitRate: 1 },
+  ])
+  record('a', 'other', { inputTokens: 10, cacheReadTokens: 0, cacheWriteTokens: 0 })
+  const after = observer.snapshot()
+  assert.equal(after.evicted, 1)
+  assert.equal(after.cacheByModel.find(row => row.model === 'shared' && row.provider === 'a')?.providerCacheHitRate, 0.97)
+  assert.equal(after.cacheByModel.find(row => row.model === 'other')?.providerCacheHitRate, 0)
+  assert.equal(before.cacheByModel[0]!.logicalInputTokens, 100_100)
+})
+
+test('unmeasurable cache usage remains visible as excluded calls with an unknown rate', async () => {
+  const observer = new DshEfficiencyObserver()
+  for (const usage of [undefined, { inputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0 },
+    { inputTokens: 1, cacheReadTokens: -1, cacheWriteTokens: 0 }]) {
+    await collect(observer.stream({ provider: 'a', model: 'm' }, { sessionId: 's', task: 'main' },
+      async function* () { yield { type: 'usage', usage } }))
+  }
+  assert.deepEqual(observer.snapshot().cacheByModel, [{
+    provider: 'a', model: 'm', includedCalls: 0, excludedCalls: 3,
+    cacheReadTokens: null, logicalInputTokens: null, providerCacheHitRate: null,
+  }])
+})
+
+test('unknown labels stay separate and large cache totals remain JSON-safe', async () => {
+  const observer = new DshEfficiencyObserver()
+  const usage = { inputTokens: 1, cacheReadTokens: Number.MAX_SAFE_INTEGER - 1, cacheWriteTokens: 0 }
+  for (const request of [{ provider: 'a' }, { model: 'm' }, { model: 'm' }]) {
+    await collect(observer.stream(request, { sessionId: 's', task: 'main' },
+      async function* () { yield { type: 'usage', usage } }))
+  }
+  assert.deepEqual(JSON.parse(JSON.stringify(observer.snapshot())).cacheByModel, [
+    { provider: 'a', model: null, includedCalls: 0, excludedCalls: 1,
+      cacheReadTokens: null, logicalInputTokens: null, providerCacheHitRate: null },
+    { provider: null, model: 'm', includedCalls: 2, excludedCalls: 0,
+      cacheReadTokens: null, logicalInputTokens: null, providerCacheHitRate: usage.cacheReadTokens / Number.MAX_SAFE_INTEGER },
+  ])
 })
 
 test('stream failure, early return, missing finish and cancellation preserve native semantics', async () => {
