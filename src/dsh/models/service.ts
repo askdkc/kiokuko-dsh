@@ -54,7 +54,7 @@ import {
 } from "./vendor/opencode-catalog.js";
 import { OPEN_CODE_SNAPSHOTS } from "./vendor/opencode-owned.generated.js";
 import { readModelCatalog, type DshModelCatalog, type ModelRoute } from "../model-configuration.js";
-import { HeadWorkerConfigurationSchema, headWorkerCandidates, validateHeadWorker, type HeadWorkerConfiguration } from "../head-worker-configuration.js";
+import { HEAD_WORKER_PRESET, HeadWorkerConfigurationSchema, headWorkerCandidates, validateHeadWorker, type HeadWorkerConfiguration } from "../head-worker-configuration.js";
 
 type Route = {
   connection: Connection;
@@ -456,7 +456,7 @@ export class KiokukoModelsService {
     return {
       revision: this.document.revision,
       headWorker: {
-        candidates, current: this.selectionFor(sessionId) ?? null, default: this.document.defaultHeadWorker ?? null,
+        preset: HEAD_WORKER_PRESET, candidates, current: this.selectionFor(sessionId) ?? null, default: this.document.defaultHeadWorker ?? null,
         // Listing establishes catalog membership only. Authentication is checked
         // when the user adopts the exact pair, never while rendering settings.
         currentAvailable: !this.selectionFor(sessionId) ? true : (

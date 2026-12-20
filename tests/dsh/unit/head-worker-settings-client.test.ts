@@ -10,8 +10,8 @@ import { CredentialFile } from "../../../src/dsh/models/vendor/credentials.js";
 import { modelsResponse } from "../../../src/dsh/models/surface.js";
 import { ConnectionSchema } from "../../../src/dsh/models/contracts.js";
 
-const first = {provider:"head-one",model:"gpt-6.1-sol"}, second = {provider:"head-two",model:"gpt-6.1-sol"}, worker={provider:"flash",model:"deepseek-flash"};
-const pair=(head=first)=>({preset:"gpt-6.1-sol-deepseek-v4.1-flash" as const,head,worker});
+const first = {provider:"head-one",model:"gpt-6.3-astra"}, second = {provider:"head-one",model:"gpt-6.2-sol"}, worker={provider:"kiokuko-opencode-go",model:"deepseek-v4.1-flash"};
+const pair=(head=first)=>({preset:"openai-deepseek-v4.1-flash" as const,head,worker});
 type Node = {type:unknown;props:any};
 const text=(node:any):string=>node==null?"":typeof node!=="object"?String(node):Array.isArray(node)?node.map(text).join(""):text(node.props?.children);
 const nodes=(node:any):Node[]=>node&&typeof node==="object"?[...(Array.isArray(node)?node.flatMap(nodes):[node,...nodes(node.props?.children)])]:[];
@@ -21,8 +21,8 @@ async function fixture() {
   const dir=await mkdtemp(join(tmpdir(),"pair-client-"));
   let unavailable=false, discovery:(()=>Promise<readonly any[]>)|undefined;
   const catalog={
-    listProviders:()=>[{id:first.provider,name:"First Sol"},{id:second.provider,name:"Second Sol"},{id:worker.provider,name:"Flash",route:{provider:worker.provider,family:"deepseek" as const,connection:"api" as const,protocol:"chat-completions" as const}}],
-    listModels:async(provider:string)=>unavailable&&provider===worker.provider?[]:[{provider,id:provider===worker.provider?worker.model:first.model,name:provider}],
+    listProviders:()=>[{id:first.provider,name:"OpenCode Zen"},{id:worker.provider,name:"OpenCode Go",route:{provider:worker.provider,family:"opencode-go" as const,connection:"api" as const,protocol:"chat-completions" as const}}],
+    listModels:async(provider:string)=>unavailable&&provider===worker.provider?[]:[first,second,worker].filter(b=>b.provider===provider).map(b=>({provider,id:b.model,name:b.model})),
     resolveCallConfig:async(binding:any)=>binding,
   };
   const store=new ModelsConfigStore(join(dir,"models.json"));
@@ -53,11 +53,11 @@ async function fixture() {
     async close(){if(mounted){mounted=false;for(const effect of effects)effect?.cleanup?.();}for(const name of names){if(previous[name]===undefined)delete g[name];else g[name]=previous[name];}await service.close();await rm(dir,{recursive:true,force:true});},
   };
 }
-const headLabel="Head connection · GPT-6.1-Sol";
+const headLabel="Head model · OpenAI";
 const choose=(f:Awaited<ReturnType<typeof fixture>>,binding=first)=>{f.find("select",headLabel).props.onChange({target:{value:JSON.stringify(binding)}});f.render();};
 const click=(f:Awaited<ReturnType<typeof fixture>>,label:string)=>{const node=f.find("button",label);assert.equal(node.props.disabled,false,label);node.props.onClick();};
 
-test("real settings component requires an explicit provider and handles cancel, repeated clicks, scoped saves and native effort",async()=>{
+test("real settings component requires an explicit model and handles cancel, repeated clicks, scoped saves and native effort",async()=>{
   const f=await fixture();try{
     await f.settle();
     assert.equal(f.find("select",headLabel).props.value,"");
@@ -93,7 +93,7 @@ test("real settings component rejects stale updates and disables unavailable can
     f.unavailable(true);click(f,"Reload");await f.settle();
     assert.equal(f.find("button","Use pair in current chat").props.disabled,true);
     assert.equal(f.find("button","Pair default for new chats").props.disabled,true);
-    assert.match(f.text(),/DeepSeek V4.1 Flash の利用可能/);
+    assert.match(f.text(),/DeepSeek V4\.1 Flash の候補/);
   }finally{await f.close();}
 });
 

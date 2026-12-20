@@ -1,16 +1,32 @@
 import { z } from 'zod'
 import { ModelBindingSchema, modelBindingProblems, modelRoutesForCatalog, readModelCatalog,
   type DshModelCatalog, type DshModelCompatibility, type ModelBinding, type ModelCatalogSnapshot,
-  type ModelConfiguration, type ModelRoute } from './model-configuration.js'
+  type ModelRoute } from './model-configuration.js'
 
-export const HEAD_WORKER_PRESET = 'gpt-6.1-sol-deepseek-v4.1-flash' as const
-export const HEAD_WORKER_LABEL = 'GPT-6.1-Sol ヘッド / DeepSeek V4.1 Flash サブエージェント'
-const workerIds = ['deepseek-flash', 'deepseek-v4.1-flash', 'deepseek/deepseek-v4.1-flash'] as const
+export const HEAD_WORKER_PRESET = 'openai-deepseek-v4.1-flash' as const
+export const HEAD_WORKER_LABEL = 'OpenAI ヘッド / DeepSeek V4.1 Flash サブエージェント'
+const ASTRA_PRESET = 'gpt-6.3-astra-deepseek-v4.1-flash-1214'
+const SOL_PRESET = 'gpt-6.1-sol-deepseek-v4.1-flash'
+const ASTRA_ID = 'gpt-6.3-astra'
+
+// Match chat model IDs only. A gateway namespace is part of the saved binding.
+const openAIHead = /^(?:openai\/)?gpt-\d+(?:\.\d+)?(?:-(?:astra|sol|terra|luna|mini|nano|pro|codex(?:-mini|-max|-spark)?))?$/
+const workerIds: Partial<Record<ModelRoute['family'], string>> = {
+  deepseek: 'deepseek-flash',
+  'opencode-go': 'deepseek-v4.1-flash',
+  'opencode-zen': 'deepseek-v4.1-flash',
+  openrouter: 'deepseek/deepseek-v4.1-flash',
+}
+function workerId(family: ModelRoute['family'] | undefined) {
+  return family ? workerIds[family] : undefined
+}
 export const HeadWorkerConfigurationSchema = z.object({
-  preset: z.literal(HEAD_WORKER_PRESET),
-  head: ModelBindingSchema.refine(b => b.model === 'gpt-6.1-sol', 'Select the exact GPT-6.1-Sol model'),
-  worker: ModelBindingSchema.refine(b => workerIds.some(id => id === b.model), 'Select the exact DeepSeek V4.1 Flash model'),
-}).strict()
+  preset: z.enum([HEAD_WORKER_PRESET, ASTRA_PRESET, SOL_PRESET]),
+  head: ModelBindingSchema.refine(b => openAIHead.test(b.model), 'Select an OpenAI chat model'),
+  worker: ModelBindingSchema.refine(b => Object.values(workerIds).includes(b.model), 'Select the exact DeepSeek V4.1 Flash model'),
+}).strict().refine(({ preset, head }) =>
+  preset === HEAD_WORKER_PRESET || head.model === (preset === ASTRA_PRESET ? ASTRA_ID : 'gpt-6.1-sol'),
+  'Saved fixed presets require their original head model')
 export type HeadWorkerConfiguration = z.infer<typeof HeadWorkerConfigurationSchema>
 
 /** Provider validation may contain private response text; pair UI diagnostics are locally generated. */
@@ -23,10 +39,7 @@ function safeCatalog(catalog: ModelCatalogSnapshot): ModelCatalogSnapshot {
 
 /** IDs are provider-owned. A name or an alias from a different route is never evidence. */
 function workerForRoute(binding: ModelBinding, routes: readonly ModelRoute[]): boolean {
-  const family = routes.find(r => r.provider === binding.provider)?.family
-  return family === 'deepseek' ? binding.model === 'deepseek-flash'
-    : family === 'opencode-go' || family === 'opencode-zen' ? binding.model === 'deepseek-v4.1-flash'
-      : family === 'openrouter' ? binding.model === 'deepseek/deepseek-v4.1-flash' : false
+  return binding.model === workerId(routes.find(r => r.provider === binding.provider)?.family)
 }
 export async function headWorkerCandidates(catalog: ModelCatalogSnapshot, declared: readonly ModelRoute[] = [], compatibility?: DshModelCompatibility): Promise<{
   heads: ModelBinding[]; workers: ModelBinding[]; problems: string[]
@@ -38,22 +51,22 @@ export async function headWorkerCandidates(catalog: ModelCatalogSnapshot, declar
   // that exact provider/model through the normal host connection.
   const unverified = (catalog.unverifiedProviders ?? []).flatMap(provider => {
     const family = routes.find(route => route.provider === provider)?.family
-    const id = family === 'deepseek' ? workerIds[0]
-      : family === 'opencode-go' || family === 'opencode-zen' ? workerIds[1]
-        : family === 'openrouter' ? workerIds[2] : family === 'openai' ? 'gpt-6.1-sol' : undefined
+    const id = family === 'openai' ? ASTRA_ID : workerId(family)
     return id && !catalog.models.some(model => model.provider === provider && model.id === id) ? [{ provider, id, name: id }] : []
   })
   for (const model of [...catalog.models, ...unverified]) {
     const binding = { provider: model.provider, model: model.id }
-    const head = model.id === 'gpt-6.1-sol'
+    const head = openAIHead.test(binding.model)
     const worker = workerForRoute(binding, routes)
     if (!head && !worker) continue
     const failures = await modelBindingProblems([{ label: head ? 'ヘッド' : 'サブエージェント', binding }], catalog, routes, undefined, 'catalog')
     if (failures.length) { problems.push(...failures); continue }
     ;(head ? heads : workers).push(binding)
   }
-  if (!heads.length) problems.push('GPT-6.1-Sol の利用可能な接続・モデルがありません。Kiokuko Models で接続を確認してください。')
-  if (!workers.length) problems.push('DeepSeek V4.1 Flash の利用可能な接続・モデルがありません。Kiokuko Models で接続を確認してください。')
+  // Put recent versions first without selecting a model on the user's behalf.
+  heads.sort((a, b) => b.model.replace(/^openai\//, '').localeCompare(a.model.replace(/^openai\//, ''), 'en', { numeric: true }))
+  if (!heads.length) problems.push('OpenAI のヘッド候補がありません。GPT-6.3 Astra などを利用できる接続を確認してください。')
+  if (!workers.length) problems.push('DeepSeek V4.1 Flash の候補がありません。Flash 1214 には OpenCode Zen または Go の接続を確認してください。')
   return { heads, workers, problems: [...new Set(problems)] }
 }
 /** Re-read the live catalog immediately before selection/dispatch; never generate a model request here. */

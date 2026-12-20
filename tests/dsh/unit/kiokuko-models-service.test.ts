@@ -8,6 +8,7 @@ import type { LlmAdapter } from "@deepseek-ai/dsh-llm";
 import { createUserMessage } from "@deepseek-ai/dsh-llm";
 import { createChatGPT } from "../../../src/dsh/models/vendor/chatgpt-devkit/index.js";
 import { SignJWT, generateKeyPair, exportJWK } from "jose";
+import type { HeadWorkerConfiguration } from "../../../src/dsh/head-worker-configuration.js";
 import { KiokukoModelsService, type ModelsServiceOptions } from "../../../src/dsh/models/service.js";
 import { ModelsConfigStore } from "../../../src/dsh/models/config-store.js";
 import { CredentialFile } from "../../../src/dsh/models/vendor/credentials.js";
@@ -212,6 +213,31 @@ for (const modelApi of ['legacy', 'current'] as const) test(`Web ${modelApi} mod
     if(previous===undefined)delete process.env.DSH_AUTH_CREDENTIALS;else process.env.DSH_AUTH_CREDENTIALS=previous;
     await rm(dir,{recursive:true,force:true});
   }
+});
+
+test("OpenCode Zen heads pair with the exact Flash 1214 route on Zen and Go", async () => {
+  const f = await fixture();
+  try {
+    for (const kind of ["opencode", "opencode-go"] as const) {
+      const [name, baseURL, protocol] = CONNECTION_DEFAULTS[kind];
+      const c = ConnectionSchema.parse({ id: `kiokuko-${kind}`, kind, name, baseURL, protocol });
+      await f.service.save(c, (await f.service.list()).revision);
+      await f.service.setKey(c.id, "fixture-key");
+    }
+    const { headWorker } = await f.service.list();
+    const { heads, workers } = headWorker.candidates;
+    assert.deepEqual(heads[0], { provider: "kiokuko-opencode", model: "gpt-6.3-astra" });
+    assert.deepEqual(workers, ["kiokuko-opencode", "kiokuko-opencode-go"].map(provider => ({ provider, model: "deepseek-v4.1-flash" })));
+    for (const model of ["gpt-6.3-astra", "gpt-6.2-sol", "gpt-6-luna"]) {
+      const head = heads.find(b => b.provider === "kiokuko-opencode" && b.model === model);
+      assert.ok(head, model);
+      for (const worker of workers) {
+        const pair: HeadWorkerConfiguration = { preset: headWorker.preset, head, worker };
+        await f.service.selectHeadWorker(pair, "default", (await f.service.list()).revision);
+        assert.deepEqual((await f.config.read()).defaultHeadWorker, pair);
+      }
+    }
+  } finally { await f.close(); }
 });
 
 for (const kind of ['opencode', 'opencode-go'] as const) test(`${kind} publishes spaced search names without changing model selection IDs`, async () => {

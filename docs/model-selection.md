@@ -63,17 +63,19 @@ composition and repeated key events do not select or submit.
 
 ## Head/worker model pairs
 
-Tasks start in normal execution. In Web, open **Settings → Kiokuko Models** to
-choose a **GPT-6.1-Sol head + DeepSeek V4.1 Flash subagent** pair for the current
-chat or as the default for new chats. Saving the pair validates both exact model
-IDs against the live catalog. The host binds each request to its resolved
-selection and also supports pairs saved with earlier runs.
+Open **Settings → Kiokuko Models → Head/worker pair** in Web to choose separate
+models for the parent and subagents in normal chat and Lisp.
 
-OpenAI assignments follow the [OpenAI model guide](https://developers.openai.com/api/docs/models):
-**gpt-6.1-sol** as the head and **gpt-6.1-luna**/DeepSeek **V4.1 Flash** as the
-worker, matching dsh-codex registration IDs when using a Codex connection. Exact
-provider/model IDs are passed to the native adapter; display names never
-authorize substitutions.
+1. Under **Head model**, choose an OpenAI model such as `gpt-6.3-astra` on
+   **OpenCode Zen**. Other choices include `gpt-6.2-sol` and `gpt-6-luna` when
+   the connection lists them.
+2. Under **Worker model**, select `deepseek-v4.1-flash` on **OpenCode Zen** or
+   **OpenCode Go** for DeepSeek V4.1 Flash 1214.
+3. Choose **Use pair in current chat** or **Pair default for new chats**.
+   Changing the default leaves existing chats unchanged.
+
+Saving and dispatch both validate the exact provider and model IDs. Previously
+saved Astra and Sol pairs keep their original model IDs.
 
 DSH owns provider authentication, transport and model validation. Authentication,
 quota and unavailable-model failures retain completed work and require reselection

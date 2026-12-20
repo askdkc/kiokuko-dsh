@@ -265,7 +265,7 @@ export async function modelBindingProblems(
       /* unverified */
     }
     if (
-      binding.model === "gpt-6-astra" &&
+      /^gpt-\d+(?:\.\d+)?-astra$/.test(binding.model) &&
       (evidence?.protocol ?? route.protocol) !== "responses"
     )
       problems.push(`${label}: AstraにはResponses接続が必要です`);

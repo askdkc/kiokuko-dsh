@@ -8,8 +8,8 @@ import { ModelsConfigStore } from "../../../src/dsh/models/config-store.js";
 import { CredentialFile } from "../../../src/dsh/models/vendor/credentials.js";
 import { modelsResponse } from "../../../src/dsh/models/surface.js";
 
-const pair = { preset: "gpt-6.1-sol-deepseek-v4.1-flash" as const,
-  head: { provider: "openai", model: "gpt-6.1-sol" },
+const pair = { preset: "gpt-6.3-astra-deepseek-v4.1-flash-1214" as const,
+  head: { provider: "openai", model: "gpt-6.3-astra" },
   worker: { provider: "deepseek-official", model: "deepseek-flash" } };
 async function fixture() {
   const dir = await mkdtemp(join(tmpdir(), "head-worker-settings-"));
@@ -152,7 +152,7 @@ test("reselecting the exact pair head preserves worker routing, while a differen
   const f = await fixture();
   const service = new KiokukoModelsService({...f.options, selectCurrent:async()=>{}, saveDefault:async()=>{}});
   try {
-    const head = {provider:"kiokuko-fixture-head", model:"gpt-6.1-sol"}, configuration = {...pair, head};
+    const head = {provider:"kiokuko-fixture-head", model:"gpt-6.3-astra"}, configuration = {...pair, head};
     const models = [head.model, "ordinary-model"].map(id=>({id,name:id,contextWindow:262144,maxTokens:32768}));
     f.llm.listProviders = () => [{id:head.provider,name:"Fixture Sol"},{id:pair.worker.provider,name:"DeepSeek",route:{provider:pair.worker.provider,family:"deepseek",connection:"api",protocol:"chat-completions"}}];
     f.llm.listModels = async provider => (provider===head.provider ? models : [{id:pair.worker.model,name:"Flash"}]).map(m=>({...m,provider}));

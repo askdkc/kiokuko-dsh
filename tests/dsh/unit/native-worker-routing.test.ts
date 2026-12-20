@@ -6,7 +6,7 @@ import { NodeSqliteAdapter, type SqliteDatabase } from '../../../src/db/adapter.
 import { NativeWorkerRouting, type NativeWorkerOwner } from '../../../src/dsh/native-worker-routing.js'
 import { currentTaskAuthority, withTaskAuthority } from '../../../src/dsh/task-authority-context.js'
 
-const pair = { preset: 'gpt-6.1-sol-deepseek-v4.1-flash' as const, head: { provider: 'codex', model: 'gpt-6.1-sol', reasoningEffort: 'high' }, worker: { provider: 'deepseek', model: 'deepseek-flash' } }
+const pair = { preset: 'gpt-6.3-astra-deepseek-v4.1-flash-1214' as const, head: { provider: 'opencode', model: 'gpt-6.3-astra', reasoningEffort: 'high' }, worker: { provider: 'opencode', model: 'deepseek-v4.1-flash' } }
 function fixture(header: { parentSession?: string; origin?: string; delegationDepth?: number } = {}, flat = false) {
   const db = new NodeSqliteAdapter(':memory:', new DatabaseSync(':memory:'))
   db.exec(readFileSync(new URL('../../../migrations/037_native_worker_routing.sql', import.meta.url), 'utf8'))

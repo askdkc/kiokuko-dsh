@@ -55,22 +55,22 @@ test('a legacy discussion selection resolves to normal without a question', asyn
 test('a legacy reselect keeps an existing head/worker pair and ordinary model while it becomes ready', async () => {
   let saved: StoredExecutionSelection | undefined
   const pair = {
-    preset: 'gpt-6.1-sol-deepseek-v4.1-flash' as const,
-    head: { provider: 'head', model: 'gpt-6.1-sol' },
-    worker: { provider: 'worker', model: 'deepseek-flash' },
+    preset: 'gpt-6.3-astra-deepseek-v4.1-flash-1214' as const,
+    head: { provider: 'head', model: 'gpt-6.3-astra' },
+    worker: { provider: 'worker', model: 'deepseek-v4.1-flash' },
   }
   const result = await selectExecution({
     signal: new AbortController().signal,
     stored: revision({
       mode: 'normal', status: 'reselect',
-      ordinaryModel: { provider: 'head', model: 'gpt-6.1-sol' },
+      ordinaryModel: { provider: 'head', model: 'gpt-6.3-astra' },
       headWorker: pair,
     }, 2),
     save: async (at, value) => (saved = { revision: at + 1, value }),
   })
   assert.deepEqual(saved, { revision: 3, value: {
     mode: 'normal', status: 'ready',
-    ordinaryModel: { provider: 'head', model: 'gpt-6.1-sol' },
+    ordinaryModel: { provider: 'head', model: 'gpt-6.3-astra' },
     headWorker: pair,
   } })
 })

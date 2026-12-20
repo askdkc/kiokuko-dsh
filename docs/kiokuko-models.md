@@ -53,7 +53,7 @@ prepared model output limit, or its context limit; a smaller explicit caller
 budget is preserved. Invalid caller budgets are rejected before transmission.
 Catalog/context capacity metadata is not rewritten by this request-level clamp.
 
-## GPT-6.1-Sol head with DeepSeek V4.1 Flash workers
+## OpenAI heads with DeepSeek V4.1 Flash workers
 
 The **Head/worker pair (optional)** section offers the opt-in pair in the same
 Settings panel. Select the exact configured head and worker connections, then save
@@ -64,15 +64,17 @@ a different normal head model also leaves pair mode for the selected scope. Sele
 the exact same provider and head model preserves the worker choice. Profile defaults are
 snapshotted per chat, so changing the default does not rewrite existing chats.
 
-The execution-choice card also offers the pair for just the current normal task.
-Lisp is an execution-tool choice and uses the normal parent/worker routing.
+For **GPT-6.3 Astra** with **DeepSeek V4.1 Flash 1214**, select
+`gpt-6.3-astra` on OpenCode Zen under **Head model** and `deepseek-v4.1-flash`
+on OpenCode Zen or Go under **Worker model**. The head list also includes
+other registered GPT chat models such as `gpt-6.2-sol` and `gpt-6-luna`.
+Lisp uses the same pair as normal chat.
 
-Selection and dispatch require the exact live catalog bindings. The head ID is
-`gpt-6.1-sol`. The worker ID is `deepseek-flash` on a DeepSeek route,
-`deepseek-v4.1-flash` on OpenCode Zen/Go, or `deepseek/deepseek-v4.1-flash` on
-OpenRouter. A bundled catalog is not proof of account access. Missing models,
-credentials or compatible connections produce an unavailable reason; there is no
-fallback to a different model or provider and no automatic login/download.
+Selection and dispatch require the exact live catalog bindings. Existing Astra
+and Sol pairs keep their original provider and model IDs. A bundled catalog is not proof
+of account access. Missing models, credentials or compatible connections produce
+an unavailable reason; there is no fallback to a different model or provider and
+no automatic login/download.
 
 Native `subagent` (spawn) and `subagent_fork` requests receive the selected worker
 model while the parent retains the head. The preset does not trigger delegation,

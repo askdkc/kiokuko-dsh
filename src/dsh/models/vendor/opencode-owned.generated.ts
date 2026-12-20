@@ -3,43 +3,59 @@ export const OPEN_CODE_SNAPSHOTS = {
   "opencode": {
     "version": 1,
     "provider": "opencode",
-    "fetchedAt": 1790827880774,
+    "fetchedAt": 1797721028967,
     "roster": [
+      "amazon-ergo-1.0",
+      "bge-m3",
       "big-pickle",
       "claude-fable-5",
       "claude-fable-5-1",
+      "claude-fable-5-2",
       "claude-haiku-4-5",
+      "claude-haiku-5-5",
       "claude-opus-4-5",
       "claude-opus-4-6",
       "claude-opus-4-7",
       "claude-opus-4-8",
       "claude-opus-5",
       "claude-opus-5-5",
-      "claude-sonnet-4",
-      "claude-sonnet-4-5",
       "claude-sonnet-4-6",
       "claude-sonnet-5",
       "claude-sonnet-5-5",
-      "deepseek-v4-flash",
-      "deepseek-v4-flash-free",
-      "deepseek-v4-flash-vision-exp",
+      "codestral-embed",
+      "cohere-embed-v5-fast",
+      "cohere-embed-v5-pro",
       "deepseek-v4-pro",
       "deepseek-v4.1-flash",
-      "gemini-3-flash",
-      "gemini-3.1-pro",
+      "deepseek-v4.1-flash-fast",
+      "deepseek-v4.1-flash-free",
+      "deepseek-v4.1-flash-ultra-fast",
+      "flint-v1.1-free",
       "gemini-3.5-flash",
       "gemini-3.5-flash-lite",
       "gemini-3.6-flash",
       "gemini-3.7-flash",
       "gemini-3.8-flash",
-      "glm-5",
-      "glm-5.1",
-      "glm-5.2",
+      "gemini-3.8-flash-lite-tts",
+      "gemini-3.8-flash-tts",
+      "gemini-4-argon",
+      "gemini-4-carbon",
+      "gemini-4-hydrogen",
+      "gemini-4-neon",
+      "gemini-decision-1",
+      "gemini-decision-2",
+      "gemini-embedding-001",
+      "gemini-embedding-2",
+      "gemini-helium",
+      "gemini-nano-banana-2.1",
+      "gemini-nano-banana-3",
+      "gemini-omni-1.2-flash",
+      "gemini-transcribe-1",
       "glm-5.3",
+      "glm-5.3-fast",
       "glm-5.3-flash",
       "gpt-5",
       "gpt-5-codex",
-      "gpt-5-nano",
       "gpt-5.1",
       "gpt-5.1-codex",
       "gpt-5.1-codex-max",
@@ -59,38 +75,101 @@ export const OPEN_CODE_SNAPSHOTS = {
       "gpt-5.6-terra",
       "gpt-6-astra",
       "gpt-6-luna",
+      "gpt-6-luna-decision",
       "gpt-6-sol",
       "gpt-6.1-sol",
+      "gpt-6.2-astra",
+      "gpt-6.2-sol",
+      "gpt-6.3-astra",
+      "gpt-image-2.5-sunburst",
+      "gpt-live-1",
+      "gpt-live-1.1",
+      "gpt-transcribe",
       "grok-4.5",
       "grok-4.6",
       "grok-4.7",
       "grok-build-0.1",
+      "grok-imagine-image-2.0",
+      "grok-imagine-video-1.5",
+      "grok-imagine-video-1.5-lite",
+      "grok-voice-transcribe-2.0",
+      "grok-voice-tts-1.0",
+      "hy4-flash-free",
+      "iceman-free",
       "jev-1.13",
       "jev-1.13-free",
-      "kimi-k2.5",
-      "kimi-k2.6",
-      "kimi-k2.7-code",
+      "jev-1.14",
+      "jev-1.16",
       "kimi-k3",
-      "ling-3.0-flash-fin-free",
-      "longcat-2.5-preview-free",
-      "mimo-v2.5-free",
+      "kimi-k3.1-pro",
+      "kimi-k3.1-pro-fast",
+      "kokoro-82m",
       "mimo-v2.6-flash-free",
       "minimax-m2.5",
       "minimax-m2.7",
       "minimax-m3",
+      "mistral-embed",
+      "mistral-large-4",
+      "muse-ember-1.0",
+      "muse-ember-1.1",
+      "muse-ember-1.1-free",
+      "muse-image-2.0",
       "muse-spark-1.2",
-      "muse-spark-1.2-contributor-free",
       "muse-spark-1.3",
-      "muse-spark-1.3-contributor-free",
-      "nemotron-3-ultra-free",
+      "muse-video-2.0",
+      "muse-wonder-1.0",
       "nemotron-3.5-lightning-free",
+      "nemotron-3.5-super-vl-free",
+      "qwen3-embedding-8b",
       "qwen3.5-plus",
       "qwen3.6-plus",
       "qwen3.8-flash",
       "qwen3.8-max",
-      "space-bunny-free"
+      "qwen3.8-omni-flash",
+      "seedance-2.5",
+      "seedance-2.5-flash",
+      "seedream-5.5",
+      "sonic-3",
+      "subq-savant-1.4-free",
+      "text-embedding-3-large",
+      "text-embedding-3-small",
+      "veo-3.1",
+      "veo-3.1-fast",
+      "voxtral-mini-transcribe-3",
+      "voxtral-small-transcribe-3",
+      "voxtral-tts-3",
+      "voyage-4",
+      "voyage-code-4",
+      "whisper-large-v3",
+      "whisper-large-v3-turbo"
     ],
     "models": [
+      {
+        "id": "amazon-ergo-1.0",
+        "name": "Amazon Ergo 1.0",
+        "protocol": "chat",
+        "contextWindow": 1048576,
+        "maxTokens": 131072,
+        "inputModalities": [
+          "text"
+        ],
+        "toolCall": true,
+        "reasoning": true,
+        "temperature": false,
+        "efforts": [
+          "low",
+          "medium",
+          "high",
+          "xhigh",
+          "max"
+        ],
+        "cost": {
+          "input": 1.1,
+          "output": 3.3,
+          "cache_read": 0.033,
+          "cache_write": 1.375
+        }
+      },
       {
         "id": "big-pickle",
         "name": "Big Pickle",
@@ -166,6 +245,33 @@ export const OPEN_CODE_SNAPSHOTS = {
         }
       },
       {
+        "id": "claude-fable-5-2",
+        "name": "Claude Fable 5.2",
+        "protocol": "messages",
+        "contextWindow": 1000000,
+        "maxTokens": 128000,
+        "inputModalities": [
+          "text",
+          "image"
+        ],
+        "toolCall": true,
+        "reasoning": true,
+        "temperature": false,
+        "efforts": [
+          "low",
+          "medium",
+          "high",
+          "xhigh",
+          "max"
+        ],
+        "cost": {
+          "input": 8,
+          "output": 40,
+          "cache_read": 0.2,
+          "cache_write": 10
+        }
+      },
+      {
         "id": "claude-haiku-4-5",
         "name": "Claude Haiku 4.5",
         "protocol": "messages",
@@ -184,6 +290,33 @@ export const OPEN_CODE_SNAPSHOTS = {
           "output": 5,
           "cache_read": 0.1,
           "cache_write": 1.25
+        }
+      },
+      {
+        "id": "claude-haiku-5-5",
+        "name": "Claude Haiku 5.5",
+        "protocol": "messages",
+        "contextWindow": 1000000,
+        "maxTokens": 128000,
+        "inputModalities": [
+          "text",
+          "image"
+        ],
+        "toolCall": true,
+        "reasoning": true,
+        "temperature": false,
+        "efforts": [
+          "low",
+          "medium",
+          "high",
+          "xhigh",
+          "max"
+        ],
+        "cost": {
+          "input": 0.1,
+          "output": 0.5,
+          "cache_read": 0.01,
+          "cache_write": 0.125
         }
       },
       {
@@ -346,53 +479,11 @@ export const OPEN_CODE_SNAPSHOTS = {
         }
       },
       {
-        "id": "claude-sonnet-4",
-        "name": "Claude Sonnet 4",
-        "protocol": "messages",
-        "contextWindow": 1000000,
-        "maxTokens": 64000,
-        "inputModalities": [
-          "text",
-          "image"
-        ],
-        "toolCall": true,
-        "reasoning": true,
-        "temperature": true,
-        "efforts": [],
-        "cost": {
-          "input": 3,
-          "output": 15,
-          "cache_read": 0.3,
-          "cache_write": 3.75
-        }
-      },
-      {
-        "id": "claude-sonnet-4-5",
-        "name": "Claude Sonnet 4.5",
-        "protocol": "messages",
-        "contextWindow": 1000000,
-        "maxTokens": 64000,
-        "inputModalities": [
-          "text",
-          "image"
-        ],
-        "toolCall": true,
-        "reasoning": true,
-        "temperature": true,
-        "efforts": [],
-        "cost": {
-          "input": 3,
-          "output": 15,
-          "cache_read": 0.3,
-          "cache_write": 3.75
-        }
-      },
-      {
         "id": "claude-sonnet-4-6",
         "name": "Claude Sonnet 4.6",
         "protocol": "messages",
         "contextWindow": 1000000,
-        "maxTokens": 64000,
+        "maxTokens": 128000,
         "inputModalities": [
           "text",
           "image"
@@ -463,78 +554,8 @@ export const OPEN_CODE_SNAPSHOTS = {
         "cost": {
           "input": 2,
           "output": 10,
-          "cache_read": 0.2,
+          "cache_read": 0.1,
           "cache_write": 2.5
-        }
-      },
-      {
-        "id": "deepseek-v4-flash",
-        "name": "DeepSeek V4 Flash",
-        "protocol": "chat",
-        "contextWindow": 1000000,
-        "maxTokens": 384000,
-        "inputModalities": [
-          "text"
-        ],
-        "toolCall": true,
-        "reasoning": true,
-        "temperature": true,
-        "efforts": [
-          "low",
-          "high",
-          "max"
-        ],
-        "cost": {
-          "input": 0.14,
-          "output": 0.28,
-          "cache_read": 0.028
-        }
-      },
-      {
-        "id": "deepseek-v4-flash-free",
-        "name": "DeepSeek V4 Flash Free",
-        "protocol": "chat",
-        "contextWindow": 200000,
-        "maxTokens": 128000,
-        "inputModalities": [
-          "text"
-        ],
-        "toolCall": true,
-        "reasoning": true,
-        "temperature": true,
-        "efforts": [
-          "low",
-          "high",
-          "max"
-        ],
-        "cost": {
-          "input": 0,
-          "output": 0,
-          "cache_read": 0
-        }
-      },
-      {
-        "id": "deepseek-v4-flash-vision-exp",
-        "name": "DeepSeek V4 Flash Vision Exp",
-        "protocol": "chat",
-        "contextWindow": 1000000,
-        "maxTokens": 384000,
-        "inputModalities": [
-          "text",
-          "image"
-        ],
-        "toolCall": true,
-        "reasoning": true,
-        "temperature": true,
-        "efforts": [
-          "low",
-          "high",
-          "max"
-        ],
-        "cost": {
-          "input": 0.14,
-          "output": 0.28,
-          "cache_read": 0.028
         }
       },
       {
@@ -555,13 +576,13 @@ export const OPEN_CODE_SNAPSHOTS = {
         ],
         "cost": {
           "input": 1.74,
-          "output": 3.84,
+          "output": 3.48,
           "cache_read": 0.145
         }
       },
       {
         "id": "deepseek-v4.1-flash",
-        "name": "DeepSeek V4.1 Flash",
+        "name": "DeepSeek V4.1 Flash 1214",
         "protocol": "chat",
         "contextWindow": 1000000,
         "maxTokens": 384000,
@@ -578,42 +599,17 @@ export const OPEN_CODE_SNAPSHOTS = {
           "max"
         ],
         "cost": {
-          "input": 0.3,
-          "output": 1.2,
-          "cache_read": 0.006
+          "input": 0.12,
+          "output": 0.48,
+          "cache_read": 0.0024
         }
       },
       {
-        "id": "gemini-3-flash",
-        "name": "Gemini 3 Flash",
-        "protocol": "google",
-        "contextWindow": 1048576,
-        "maxTokens": 65536,
-        "inputModalities": [
-          "text",
-          "image"
-        ],
-        "toolCall": true,
-        "reasoning": true,
-        "temperature": true,
-        "efforts": [
-          "minimal",
-          "low",
-          "medium",
-          "high"
-        ],
-        "cost": {
-          "input": 0.5,
-          "output": 3,
-          "cache_read": 0.05
-        }
-      },
-      {
-        "id": "gemini-3.1-pro",
-        "name": "Gemini 3.1 Pro Preview",
-        "protocol": "google",
-        "contextWindow": 1048576,
-        "maxTokens": 65536,
+        "id": "deepseek-v4.1-flash-fast",
+        "name": "DeepSeek V4.1 Flash 1214 Fast",
+        "protocol": "chat",
+        "contextWindow": 1000000,
+        "maxTokens": 384000,
         "inputModalities": [
           "text",
           "image"
@@ -623,13 +619,80 @@ export const OPEN_CODE_SNAPSHOTS = {
         "temperature": true,
         "efforts": [
           "low",
-          "medium",
-          "high"
+          "high",
+          "max"
         ],
         "cost": {
-          "input": 2,
-          "output": 12,
-          "cache_read": 0.2
+          "input": 0.6,
+          "output": 2.4,
+          "cache_read": 0.012
+        }
+      },
+      {
+        "id": "deepseek-v4.1-flash-free",
+        "name": "DeepSeek V4.1 Flash 1214 Free",
+        "protocol": "chat",
+        "contextWindow": 200000,
+        "maxTokens": 32000,
+        "inputModalities": [
+          "text",
+          "image"
+        ],
+        "toolCall": true,
+        "reasoning": true,
+        "temperature": true,
+        "efforts": [
+          "low",
+          "high",
+          "max"
+        ],
+        "cost": {
+          "input": 0,
+          "output": 0,
+          "cache_read": 0
+        }
+      },
+      {
+        "id": "deepseek-v4.1-flash-ultra-fast",
+        "name": "DeepSeek V4.1 Flash 1214 Ultra Fast",
+        "protocol": "chat",
+        "contextWindow": 1000000,
+        "maxTokens": 384000,
+        "inputModalities": [
+          "text",
+          "image"
+        ],
+        "toolCall": true,
+        "reasoning": true,
+        "temperature": true,
+        "efforts": [
+          "low",
+          "high",
+          "max"
+        ],
+        "cost": {
+          "input": 1.2,
+          "output": 4.8,
+          "cache_read": 0.024
+        }
+      },
+      {
+        "id": "flint-v1.1-free",
+        "name": "Flint 1.1 Free",
+        "protocol": "chat",
+        "contextWindow": 262144,
+        "maxTokens": 262144,
+        "inputModalities": [
+          "text"
+        ],
+        "toolCall": true,
+        "reasoning": true,
+        "temperature": true,
+        "efforts": [],
+        "cost": {
+          "input": 0,
+          "output": 0,
+          "cache_read": 0
         }
       },
       {
@@ -703,10 +766,10 @@ export const OPEN_CODE_SNAPSHOTS = {
           "high"
         ],
         "cost": {
-          "input": 1.5,
-          "output": 7.5,
-          "cache_read": 0.15,
-          "input_audio": 1.5
+          "input": 0.75,
+          "output": 3.75,
+          "cache_read": 0.075,
+          "input_audio": 0.75
         }
       },
       {
@@ -728,10 +791,10 @@ export const OPEN_CODE_SNAPSHOTS = {
           "high"
         ],
         "cost": {
-          "input": 1.5,
-          "output": 7.5,
-          "cache_read": 0.15,
-          "input_audio": 1.5
+          "input": 0.75,
+          "output": 3.75,
+          "cache_read": 0.075,
+          "input_audio": 0.75
         }
       },
       {
@@ -753,70 +816,139 @@ export const OPEN_CODE_SNAPSHOTS = {
           "high"
         ],
         "cost": {
+          "input": 0.75,
+          "output": 3.75,
+          "cache_read": 0.075,
+          "input_audio": 0.75
+        }
+      },
+      {
+        "id": "gemini-4-argon",
+        "name": "Gemini 4 Argon",
+        "protocol": "google",
+        "contextWindow": 1048576,
+        "maxTokens": 65536,
+        "inputModalities": [
+          "text",
+          "image"
+        ],
+        "toolCall": true,
+        "reasoning": true,
+        "temperature": false,
+        "efforts": [
+          "low",
+          "medium",
+          "high"
+        ],
+        "cost": {
+          "input": 4,
+          "output": 20,
+          "cache_read": 0.2,
+          "input_audio": 4
+        }
+      },
+      {
+        "id": "gemini-4-carbon",
+        "name": "Gemini 4 Carbon",
+        "protocol": "google",
+        "contextWindow": 1048576,
+        "maxTokens": 65536,
+        "inputModalities": [
+          "text",
+          "image"
+        ],
+        "toolCall": true,
+        "reasoning": true,
+        "temperature": false,
+        "efforts": [
+          "low",
+          "medium",
+          "high"
+        ],
+        "cost": {
+          "input": 4,
+          "output": 20,
+          "cache_read": 0.2,
+          "input_audio": 4
+        }
+      },
+      {
+        "id": "gemini-4-hydrogen",
+        "name": "Gemini 4 Hydrogen",
+        "protocol": "google",
+        "contextWindow": 1048576,
+        "maxTokens": 65536,
+        "inputModalities": [
+          "text",
+          "image"
+        ],
+        "toolCall": true,
+        "reasoning": true,
+        "temperature": false,
+        "efforts": [
+          "low",
+          "medium",
+          "high",
+          "xhigh"
+        ],
+        "cost": {
           "input": 1.5,
           "output": 7.5,
-          "cache_read": 0.15,
+          "cache_read": 0.075,
           "input_audio": 1.5
         }
       },
       {
-        "id": "glm-5",
-        "name": "GLM-5",
-        "protocol": "chat",
-        "contextWindow": 204800,
-        "maxTokens": 131072,
+        "id": "gemini-4-neon",
+        "name": "Gemini 4 Neon",
+        "protocol": "google",
+        "contextWindow": 1048576,
+        "maxTokens": 65536,
         "inputModalities": [
-          "text"
+          "text",
+          "image"
         ],
         "toolCall": true,
         "reasoning": true,
-        "temperature": true,
-        "efforts": [],
-        "cost": {
-          "input": 1,
-          "output": 3.2,
-          "cache_read": 0.2
-        }
-      },
-      {
-        "id": "glm-5.1",
-        "name": "GLM-5.1",
-        "protocol": "chat",
-        "contextWindow": 204800,
-        "maxTokens": 131072,
-        "inputModalities": [
-          "text"
-        ],
-        "toolCall": true,
-        "reasoning": true,
-        "temperature": true,
-        "efforts": [],
-        "cost": {
-          "input": 1.4,
-          "output": 4.4,
-          "cache_read": 0.26
-        }
-      },
-      {
-        "id": "glm-5.2",
-        "name": "GLM-5.2",
-        "protocol": "chat",
-        "contextWindow": 1000000,
-        "maxTokens": 131072,
-        "inputModalities": [
-          "text"
-        ],
-        "toolCall": true,
-        "reasoning": true,
-        "temperature": true,
+        "temperature": false,
         "efforts": [
+          "low",
+          "medium",
           "high",
-          "max"
+          "xhigh"
         ],
         "cost": {
-          "input": 1.4,
-          "output": 4.4,
-          "cache_read": 0.26
+          "input": 3,
+          "output": 15,
+          "cache_read": 0.15,
+          "input_audio": 3
+        }
+      },
+      {
+        "id": "gemini-helium",
+        "name": "Gemini Helium",
+        "protocol": "google",
+        "contextWindow": 1048576,
+        "maxTokens": 65536,
+        "inputModalities": [
+          "text",
+          "image"
+        ],
+        "toolCall": true,
+        "reasoning": true,
+        "temperature": false,
+        "efforts": [
+          "minimal",
+          "low",
+          "medium",
+          "high",
+          "xhigh"
+        ],
+        "cost": {
+          "input": 1.5,
+          "output": 7.5,
+          "cache_read": 0.075,
+          "input_audio": 1.5
         }
       },
       {
@@ -837,9 +969,32 @@ export const OPEN_CODE_SNAPSHOTS = {
           "max"
         ],
         "cost": {
-          "input": 1.4,
-          "output": 4.4,
-          "cache_read": 0.26
+          "input": 0.56,
+          "output": 1.76,
+          "cache_read": 0.104
+        }
+      },
+      {
+        "id": "glm-5.3-fast",
+        "name": "GLM-5.3 Fast",
+        "protocol": "chat",
+        "contextWindow": 1000000,
+        "maxTokens": 131072,
+        "inputModalities": [
+          "text"
+        ],
+        "toolCall": true,
+        "reasoning": true,
+        "temperature": true,
+        "efforts": [
+          "low",
+          "high",
+          "max"
+        ],
+        "cost": {
+          "input": 2.8,
+          "output": 8.8,
+          "cache_read": 0.52
         }
       },
       {
@@ -916,31 +1071,6 @@ export const OPEN_CODE_SNAPSHOTS = {
         }
       },
       {
-        "id": "gpt-5-nano",
-        "name": "GPT-5 Nano",
-        "protocol": "responses",
-        "contextWindow": 400000,
-        "maxTokens": 128000,
-        "inputModalities": [
-          "text",
-          "image"
-        ],
-        "toolCall": true,
-        "reasoning": true,
-        "temperature": false,
-        "efforts": [
-          "minimal",
-          "low",
-          "medium",
-          "high"
-        ],
-        "cost": {
-          "input": 0.05,
-          "output": 0.4,
-          "cache_read": 0.005
-        }
-      },
-      {
         "id": "gpt-5.1",
         "name": "GPT-5.1",
         "protocol": "responses",
@@ -952,7 +1082,7 @@ export const OPEN_CODE_SNAPSHOTS = {
         ],
         "toolCall": true,
         "reasoning": true,
-        "temperature": false,
+        "temperature": true,
         "efforts": [
           "none",
           "low",
@@ -1050,7 +1180,7 @@ export const OPEN_CODE_SNAPSHOTS = {
         ],
         "toolCall": true,
         "reasoning": true,
-        "temperature": false,
+        "temperature": true,
         "efforts": [
           "none",
           "low",
@@ -1101,7 +1231,7 @@ export const OPEN_CODE_SNAPSHOTS = {
         ],
         "toolCall": true,
         "reasoning": true,
-        "temperature": false,
+        "temperature": true,
         "efforts": [
           "none",
           "low",
@@ -1177,7 +1307,7 @@ export const OPEN_CODE_SNAPSHOTS = {
         ],
         "toolCall": true,
         "reasoning": true,
-        "temperature": false,
+        "temperature": true,
         "efforts": [
           "none",
           "low",
@@ -1203,7 +1333,7 @@ export const OPEN_CODE_SNAPSHOTS = {
         ],
         "toolCall": true,
         "reasoning": true,
-        "temperature": false,
+        "temperature": true,
         "efforts": [
           "none",
           "low",
@@ -1253,7 +1383,7 @@ export const OPEN_CODE_SNAPSHOTS = {
         ],
         "toolCall": true,
         "reasoning": true,
-        "temperature": false,
+        "temperature": true,
         "efforts": [
           "none",
           "low",
@@ -1303,7 +1433,7 @@ export const OPEN_CODE_SNAPSHOTS = {
         ],
         "toolCall": true,
         "reasoning": true,
-        "temperature": false,
+        "temperature": true,
         "efforts": [
           "none",
           "low",
@@ -1331,7 +1461,7 @@ export const OPEN_CODE_SNAPSHOTS = {
         ],
         "toolCall": true,
         "reasoning": true,
-        "temperature": false,
+        "temperature": true,
         "efforts": [
           "none",
           "low",
@@ -1359,7 +1489,7 @@ export const OPEN_CODE_SNAPSHOTS = {
         ],
         "toolCall": true,
         "reasoning": true,
-        "temperature": false,
+        "temperature": true,
         "efforts": [
           "none",
           "low",
@@ -1369,10 +1499,10 @@ export const OPEN_CODE_SNAPSHOTS = {
           "max"
         ],
         "cost": {
-          "input": 2.5,
-          "output": 15,
-          "cache_read": 0.25,
-          "cache_write": 3.125
+          "input": 2,
+          "output": 12,
+          "cache_read": 0.2,
+          "cache_write": 2.5
         }
       },
       {
@@ -1414,7 +1544,7 @@ export const OPEN_CODE_SNAPSHOTS = {
         ],
         "toolCall": true,
         "reasoning": true,
-        "temperature": false,
+        "temperature": true,
         "efforts": [
           "none",
           "low",
@@ -1442,7 +1572,7 @@ export const OPEN_CODE_SNAPSHOTS = {
         ],
         "toolCall": true,
         "reasoning": true,
-        "temperature": false,
+        "temperature": true,
         "efforts": [
           "none",
           "low",
@@ -1483,6 +1613,88 @@ export const OPEN_CODE_SNAPSHOTS = {
           "output": 10,
           "cache_read": 0.1,
           "cache_write": 2.5
+        }
+      },
+      {
+        "id": "gpt-6.2-astra",
+        "name": "GPT-6.2 Astra",
+        "protocol": "responses",
+        "contextWindow": 1050000,
+        "maxTokens": 128000,
+        "inputModalities": [
+          "text",
+          "image"
+        ],
+        "toolCall": true,
+        "reasoning": true,
+        "temperature": false,
+        "efforts": [
+          "low",
+          "medium",
+          "high",
+          "xhigh",
+          "max"
+        ],
+        "cost": {
+          "input": 8,
+          "output": 40,
+          "cache_read": 0.4,
+          "cache_write": 10
+        }
+      },
+      {
+        "id": "gpt-6.2-sol",
+        "name": "GPT-6.2 Sol",
+        "protocol": "responses",
+        "contextWindow": 1050000,
+        "maxTokens": 128000,
+        "inputModalities": [
+          "text",
+          "image"
+        ],
+        "toolCall": true,
+        "reasoning": true,
+        "temperature": false,
+        "efforts": [
+          "low",
+          "medium",
+          "high",
+          "xhigh",
+          "max"
+        ],
+        "cost": {
+          "input": 2,
+          "output": 10,
+          "cache_read": 0.1,
+          "cache_write": 2.5
+        }
+      },
+      {
+        "id": "gpt-6.3-astra",
+        "name": "GPT-6.3 Astra",
+        "protocol": "responses",
+        "contextWindow": 1050000,
+        "maxTokens": 128000,
+        "inputModalities": [
+          "text",
+          "image"
+        ],
+        "toolCall": true,
+        "reasoning": true,
+        "temperature": false,
+        "efforts": [
+          "low",
+          "medium",
+          "high",
+          "xhigh",
+          "max"
+        ],
+        "cost": {
+          "input": 8,
+          "output": 40,
+          "cache_read": 0.4,
+          "cache_write": 10,
+          "input_audio": 8
         }
       },
       {
@@ -1580,10 +1792,10 @@ export const OPEN_CODE_SNAPSHOTS = {
         }
       },
       {
-        "id": "kimi-k2.5",
-        "name": "Kimi K2.5",
+        "id": "hy4-flash-free",
+        "name": "Hy4 flash Free",
         "protocol": "chat",
-        "contextWindow": 262144,
+        "contextWindow": 1048576,
         "maxTokens": 65536,
         "inputModalities": [
           "text",
@@ -1592,51 +1804,14 @@ export const OPEN_CODE_SNAPSHOTS = {
         "toolCall": true,
         "reasoning": true,
         "temperature": true,
-        "efforts": [],
-        "cost": {
-          "input": 0.6,
-          "output": 3,
-          "cache_read": 0.08
-        }
-      },
-      {
-        "id": "kimi-k2.6",
-        "name": "Kimi K2.6",
-        "protocol": "chat",
-        "contextWindow": 262144,
-        "maxTokens": 65536,
-        "inputModalities": [
-          "text",
-          "image"
+        "efforts": [
+          "none",
+          "high"
         ],
-        "toolCall": true,
-        "reasoning": true,
-        "temperature": true,
-        "efforts": [],
         "cost": {
-          "input": 0.95,
-          "output": 4,
-          "cache_read": 0.16
-        }
-      },
-      {
-        "id": "kimi-k2.7-code",
-        "name": "Kimi K2.7 Code",
-        "protocol": "chat",
-        "contextWindow": 262144,
-        "maxTokens": 262144,
-        "inputModalities": [
-          "text",
-          "image"
-        ],
-        "toolCall": true,
-        "reasoning": true,
-        "temperature": false,
-        "efforts": [],
-        "cost": {
-          "input": 0.95,
-          "output": 4,
-          "cache_read": 0.19
+          "input": 0,
+          "output": 0,
+          "cache_read": 0
         }
       },
       {
@@ -1644,7 +1819,7 @@ export const OPEN_CODE_SNAPSHOTS = {
         "name": "Kimi K3",
         "protocol": "chat",
         "contextWindow": 1048576,
-        "maxTokens": 131072,
+        "maxTokens": 1048576,
         "inputModalities": [
           "text",
           "image"
@@ -1653,71 +1828,65 @@ export const OPEN_CODE_SNAPSHOTS = {
         "reasoning": true,
         "temperature": false,
         "efforts": [
+          "low",
+          "high",
           "max"
         ],
         "cost": {
           "input": 3,
           "output": 15,
-          "cache_read": 0.3
+          "cache_read": 0.3,
+          "cache_write": 3
         }
       },
       {
-        "id": "ling-3.0-flash-fin-free",
-        "name": "Ling 3.0 Flash Fin Free",
+        "id": "kimi-k3.1-pro",
+        "name": "Kimi K3.1 Pro",
         "protocol": "chat",
-        "contextWindow": 262144,
-        "maxTokens": 32768,
-        "inputModalities": [
-          "text"
-        ],
-        "toolCall": true,
-        "reasoning": true,
-        "temperature": true,
-        "efforts": [],
-        "cost": {
-          "input": 0,
-          "output": 0,
-          "cache_read": 0
-        }
-      },
-      {
-        "id": "longcat-2.5-preview-free",
-        "name": "LongCat 2.5 Preview Free",
-        "protocol": "chat",
-        "contextWindow": 1000000,
-        "maxTokens": 131072,
+        "contextWindow": 1048576,
+        "maxTokens": 1048576,
         "inputModalities": [
           "text",
           "image"
         ],
         "toolCall": true,
         "reasoning": true,
-        "temperature": true,
-        "efforts": [],
+        "temperature": false,
+        "efforts": [
+          "low",
+          "high",
+          "max"
+        ],
         "cost": {
-          "input": 0,
-          "output": 0,
-          "cache_read": 0
+          "input": 2,
+          "output": 10,
+          "cache_read": 0.2,
+          "cache_write": 2
         }
       },
       {
-        "id": "mimo-v2.5-free",
-        "name": "MiMo V2.5 Free",
+        "id": "kimi-k3.1-pro-fast",
+        "name": "Kimi K3.1 Pro Fast",
         "protocol": "chat",
-        "contextWindow": 200000,
-        "maxTokens": 32000,
+        "contextWindow": 1048576,
+        "maxTokens": 1048576,
         "inputModalities": [
           "text",
           "image"
         ],
         "toolCall": true,
         "reasoning": true,
-        "temperature": true,
-        "efforts": [],
+        "temperature": false,
+        "efforts": [
+          "low",
+          "high",
+          "max"
+        ],
         "cost": {
-          "input": 0,
-          "output": 0,
-          "cache_read": 0
+          "input": 4,
+          "output": 20,
+          "cache_read": 0.4,
+          "cache_write": 4
         }
       },
       {
@@ -1799,6 +1968,88 @@ export const OPEN_CODE_SNAPSHOTS = {
         }
       },
       {
+        "id": "muse-ember-1.0",
+        "name": "Muse Ember 1.0",
+        "protocol": "responses",
+        "contextWindow": 1048576,
+        "maxTokens": 270000,
+        "inputModalities": [
+          "text",
+          "image"
+        ],
+        "toolCall": true,
+        "reasoning": true,
+        "temperature": true,
+        "efforts": [
+          "minimal",
+          "low",
+          "medium",
+          "high",
+          "xhigh",
+          "max"
+        ],
+        "cost": {
+          "input": 0.1,
+          "output": 0.5,
+          "cache_read": 0.004,
+          "cache_write": 0
+        }
+      },
+      {
+        "id": "muse-ember-1.1",
+        "name": "Muse Ember 1.1",
+        "protocol": "responses",
+        "contextWindow": 1048576,
+        "maxTokens": 270000,
+        "inputModalities": [
+          "text",
+          "image"
+        ],
+        "toolCall": true,
+        "reasoning": true,
+        "temperature": true,
+        "efforts": [
+          "minimal",
+          "low",
+          "medium",
+          "high",
+          "xhigh",
+          "max"
+        ],
+        "cost": {
+          "input": 0.07,
+          "output": 0.35,
+          "cache_read": 0.002
+        }
+      },
+      {
+        "id": "muse-ember-1.1-free",
+        "name": "Muse Ember 1.1 Free",
+        "protocol": "responses",
+        "contextWindow": 1048576,
+        "maxTokens": 270000,
+        "inputModalities": [
+          "text",
+          "image"
+        ],
+        "toolCall": true,
+        "reasoning": true,
+        "temperature": true,
+        "efforts": [
+          "minimal",
+          "low",
+          "medium",
+          "high",
+          "xhigh",
+          "max"
+        ],
+        "cost": {
+          "input": 0,
+          "output": 0,
+          "cache_read": 0
+        }
+      },
+      {
         "id": "muse-spark-1.2",
         "name": "Muse Spark 1.2",
         "protocol": "responses",
@@ -1822,32 +2073,6 @@ export const OPEN_CODE_SNAPSHOTS = {
           "input": 1.25,
           "output": 4.25,
           "cache_read": 0.15
-        }
-      },
-      {
-        "id": "muse-spark-1.2-contributor-free",
-        "name": "Muse Spark 1.2 Free",
-        "protocol": "responses",
-        "contextWindow": 1048576,
-        "maxTokens": 131072,
-        "inputModalities": [
-          "text",
-          "image"
-        ],
-        "toolCall": true,
-        "reasoning": true,
-        "temperature": true,
-        "efforts": [
-          "minimal",
-          "low",
-          "medium",
-          "high",
-          "xhigh"
-        ],
-        "cost": {
-          "input": 0,
-          "output": 0,
-          "cache_read": 0
         }
       },
       {
@@ -1877,8 +2102,8 @@ export const OPEN_CODE_SNAPSHOTS = {
         }
       },
       {
-        "id": "muse-spark-1.3-contributor-free",
-        "name": "Muse Spark 1.3 Free",
+        "id": "muse-wonder-1.0",
+        "name": "Muse Wonder",
         "protocol": "responses",
         "contextWindow": 1048576,
         "maxTokens": 131072,
@@ -1894,31 +2119,13 @@ export const OPEN_CODE_SNAPSHOTS = {
           "low",
           "medium",
           "high",
-          "xhigh"
+          "xhigh",
+          "max"
         ],
         "cost": {
-          "input": 0,
-          "output": 0,
-          "cache_read": 0
-        }
-      },
-      {
-        "id": "nemotron-3-ultra-free",
-        "name": "Nemotron 3 Ultra Free",
-        "protocol": "chat",
-        "contextWindow": 1000000,
-        "maxTokens": 128000,
-        "inputModalities": [
-          "text"
-        ],
-        "toolCall": true,
-        "reasoning": true,
-        "temperature": true,
-        "efforts": [],
-        "cost": {
-          "input": 0,
-          "output": 0,
-          "cache_read": 0
+          "input": 4,
+          "output": 20,
+          "cache_read": 0.2
         }
       },
       {
@@ -1934,6 +2141,33 @@ export const OPEN_CODE_SNAPSHOTS = {
         "reasoning": true,
         "temperature": true,
         "efforts": [],
+        "cost": {
+          "input": 0,
+          "output": 0,
+          "cache_read": 0
+        }
+      },
+      {
+        "id": "nemotron-3.5-super-vl-free",
+        "name": "Nemotron 3.5 Super VL Free",
+        "protocol": "chat",
+        "contextWindow": 1048576,
+        "maxTokens": 131072,
+        "inputModalities": [
+          "text",
+          "image"
+        ],
+        "toolCall": true,
+        "reasoning": true,
+        "temperature": true,
+        "efforts": [
+          "none",
+          "minimal",
+          "low",
+          "medium",
+          "high",
+          "xhigh"
+        ],
         "cost": {
           "input": 0,
           "output": 0,
@@ -2020,16 +2254,170 @@ export const OPEN_CODE_SNAPSHOTS = {
         "toolCall": true,
         "reasoning": true,
         "temperature": true,
-        "efforts": [],
+        "efforts": [
+          "low",
+          "medium",
+          "xhigh"
+        ],
         "cost": {
           "input": 2,
           "output": 6,
           "cache_read": 0.25,
           "cache_write": 2.5
         }
+      },
+      {
+        "id": "qwen3.8-omni-flash",
+        "name": "Qwen3.8 Omni Flash",
+        "protocol": "chat",
+        "contextWindow": 1000000,
+        "maxTokens": 131072,
+        "inputModalities": [
+          "text",
+          "image"
+        ],
+        "toolCall": true,
+        "reasoning": true,
+        "temperature": true,
+        "efforts": [
+          "none",
+          "low",
+          "medium",
+          "xhigh"
+        ],
+        "cost": {
+          "input": 0.113,
+          "output": 0.382,
+          "cache_read": 0.014,
+          "cache_write": 0.113
+        }
+      },
+      {
+        "id": "subq-savant-1.4-free",
+        "name": "SubQ Savant 1.4 Free",
+        "protocol": "responses",
+        "contextWindow": 4194304,
+        "maxTokens": 4194304,
+        "inputModalities": [
+          "text",
+          "image"
+        ],
+        "toolCall": true,
+        "reasoning": true,
+        "temperature": false,
+        "efforts": [
+          "low",
+          "high",
+          "max"
+        ],
+        "cost": {
+          "input": 0,
+          "output": 0,
+          "cache_read": 0
+        }
       }
     ],
     "excluded": [
+      {
+        "id": "bge-m3",
+        "reason": "metadata unavailable for this route and id"
+      },
+      {
+        "id": "codestral-embed",
+        "reason": "metadata unavailable for this route and id"
+      },
+      {
+        "id": "cohere-embed-v5-fast",
+        "reason": "metadata unavailable for this route and id"
+      },
+      {
+        "id": "cohere-embed-v5-pro",
+        "reason": "metadata unavailable for this route and id"
+      },
+      {
+        "id": "gemini-3.8-flash-lite-tts",
+        "reason": "metadata unavailable for this route and id"
+      },
+      {
+        "id": "gemini-3.8-flash-tts",
+        "reason": "metadata unavailable for this route and id"
+      },
+      {
+        "id": "gemini-decision-1",
+        "reason": "metadata unavailable for this route and id"
+      },
+      {
+        "id": "gemini-decision-2",
+        "reason": "metadata unavailable for this route and id"
+      },
+      {
+        "id": "gemini-embedding-001",
+        "reason": "metadata unavailable for this route and id"
+      },
+      {
+        "id": "gemini-embedding-2",
+        "reason": "metadata unavailable for this route and id"
+      },
+      {
+        "id": "gemini-nano-banana-2.1",
+        "reason": "metadata unavailable for this route and id"
+      },
+      {
+        "id": "gemini-nano-banana-3",
+        "reason": "metadata unavailable for this route and id"
+      },
+      {
+        "id": "gemini-omni-1.2-flash",
+        "reason": "metadata unavailable for this route and id"
+      },
+      {
+        "id": "gemini-transcribe-1",
+        "reason": "metadata unavailable for this route and id"
+      },
+      {
+        "id": "gpt-6-luna-decision",
+        "reason": "metadata unavailable for this route and id"
+      },
+      {
+        "id": "gpt-image-2.5-sunburst",
+        "reason": "metadata unavailable for this route and id"
+      },
+      {
+        "id": "gpt-live-1",
+        "reason": "metadata unavailable for this route and id"
+      },
+      {
+        "id": "gpt-live-1.1",
+        "reason": "metadata unavailable for this route and id"
+      },
+      {
+        "id": "gpt-transcribe",
+        "reason": "metadata unavailable for this route and id"
+      },
+      {
+        "id": "grok-imagine-image-2.0",
+        "reason": "metadata unavailable for this route and id"
+      },
+      {
+        "id": "grok-imagine-video-1.5",
+        "reason": "metadata unavailable for this route and id"
+      },
+      {
+        "id": "grok-imagine-video-1.5-lite",
+        "reason": "metadata unavailable for this route and id"
+      },
+      {
+        "id": "grok-voice-transcribe-2.0",
+        "reason": "metadata unavailable for this route and id"
+      },
+      {
+        "id": "grok-voice-tts-1.0",
+        "reason": "metadata unavailable for this route and id"
+      },
+      {
+        "id": "iceman-free",
+        "reason": "model capabilities unavailable"
+      },
       {
         "id": "jev-1.13",
         "reason": "metadata unavailable for this route and id"
@@ -2039,67 +2427,150 @@ export const OPEN_CODE_SNAPSHOTS = {
         "reason": "metadata unavailable for this route and id"
       },
       {
-        "id": "space-bunny-free",
-        "reason": "model capabilities unavailable"
+        "id": "jev-1.14",
+        "reason": "metadata unavailable for this route and id"
+      },
+      {
+        "id": "jev-1.16",
+        "reason": "metadata unavailable for this route and id"
+      },
+      {
+        "id": "kokoro-82m",
+        "reason": "metadata unavailable for this route and id"
+      },
+      {
+        "id": "mistral-embed",
+        "reason": "metadata unavailable for this route and id"
+      },
+      {
+        "id": "mistral-large-4",
+        "reason": "unsupported or unknown wire protocol"
+      },
+      {
+        "id": "muse-image-2.0",
+        "reason": "metadata unavailable for this route and id"
+      },
+      {
+        "id": "muse-video-2.0",
+        "reason": "metadata unavailable for this route and id"
+      },
+      {
+        "id": "qwen3-embedding-8b",
+        "reason": "metadata unavailable for this route and id"
+      },
+      {
+        "id": "seedance-2.5",
+        "reason": "metadata unavailable for this route and id"
+      },
+      {
+        "id": "seedance-2.5-flash",
+        "reason": "metadata unavailable for this route and id"
+      },
+      {
+        "id": "seedream-5.5",
+        "reason": "metadata unavailable for this route and id"
+      },
+      {
+        "id": "sonic-3",
+        "reason": "metadata unavailable for this route and id"
+      },
+      {
+        "id": "text-embedding-3-large",
+        "reason": "metadata unavailable for this route and id"
+      },
+      {
+        "id": "text-embedding-3-small",
+        "reason": "metadata unavailable for this route and id"
+      },
+      {
+        "id": "veo-3.1",
+        "reason": "metadata unavailable for this route and id"
+      },
+      {
+        "id": "veo-3.1-fast",
+        "reason": "metadata unavailable for this route and id"
+      },
+      {
+        "id": "voxtral-mini-transcribe-3",
+        "reason": "metadata unavailable for this route and id"
+      },
+      {
+        "id": "voxtral-small-transcribe-3",
+        "reason": "metadata unavailable for this route and id"
+      },
+      {
+        "id": "voxtral-tts-3",
+        "reason": "metadata unavailable for this route and id"
+      },
+      {
+        "id": "voyage-4",
+        "reason": "metadata unavailable for this route and id"
+      },
+      {
+        "id": "voyage-code-4",
+        "reason": "metadata unavailable for this route and id"
+      },
+      {
+        "id": "whisper-large-v3",
+        "reason": "metadata unavailable for this route and id"
+      },
+      {
+        "id": "whisper-large-v3-turbo",
+        "reason": "metadata unavailable for this route and id"
       }
     ]
   },
   "opencode-go": {
     "version": 1,
     "provider": "opencode-go",
-    "fetchedAt": 1790827880959,
+    "fetchedAt": 1797721028968,
     "roster": [
-      "deepseek-flash",
-      "deepseek-v4-flash",
-      "deepseek-v4-flash-vision-exp",
+      "beam-contributor",
+      "claude-haiku-5-5",
       "deepseek-v4-pro",
       "deepseek-v4.1-flash",
-      "glm-5",
-      "glm-5.1",
-      "glm-5.2",
+      "deepseek-v4.1-flash-fast",
+      "gemini-4-argon",
+      "gemini-decision-1",
+      "gemini-decision-2",
+      "gemini-embedding-2",
       "glm-5.3",
       "glm-5.3-flash",
+      "glm-5.4",
       "gpt-5.6-luna",
       "gpt-6-luna",
-      "grok-4.5",
-      "grok-4.6",
+      "gpt-6-luna-decision",
       "grok-4.7",
-      "hy3",
-      "hy3-preview",
-      "hy4-preview",
-      "kimi-k2.5",
-      "kimi-k2.6",
-      "kimi-k2.7-code",
+      "hy4",
+      "hy4-flash",
+      "iceman-contributor-free",
+      "jev-1.14",
+      "jev-1.16",
       "kimi-k3",
-      "longcat-2.0",
-      "longcat-2.5-preview-free",
-      "mimo-v2-omni",
-      "mimo-v2-pro",
-      "mimo-v2.5",
-      "mimo-v2.5-pro",
+      "kimi-k3.1-pro",
+      "longcat-2.5",
       "mimo-v2.6-flash",
       "mimo-v2.6-pro",
-      "minimax-m2.5",
-      "minimax-m2.7",
       "minimax-m3",
-      "muse-spark-1.2-contributor",
-      "muse-spark-1.3-contributor",
-      "omen-alpha",
-      "qwen3.5-plus",
-      "qwen3.6-plus",
-      "qwen3.7-max",
+      "minimax-m3.1-flash",
+      "minimax-m4",
+      "muse-ember-1.1",
+      "qwen3-embedding-8b",
       "qwen3.7-plus",
       "qwen3.8-flash",
       "qwen3.8-max",
-      "space-bunny-free"
+      "qwen4-max",
+      "step-5",
+      "subq-savant-1.4-free",
+      "text-embedding-3-small"
     ],
     "models": [
       {
-        "id": "deepseek-v4-flash",
-        "name": "DeepSeek V4 Flash",
+        "id": "beam-contributor",
+        "name": "Beam Contributor",
         "protocol": "chat",
-        "contextWindow": 1000000,
-        "maxTokens": 384000,
+        "contextWindow": 1048576,
+        "maxTokens": 131072,
         "inputModalities": [
           "text"
         ],
@@ -2108,42 +2579,47 @@ export const OPEN_CODE_SNAPSHOTS = {
         "temperature": true,
         "efforts": [
           "low",
+          "medium",
           "high",
+          "xhigh",
           "max"
         ],
         "cost": {
-          "input": 0.15,
-          "output": 0.6,
-          "cache_read": 0.003
+          "input": 0,
+          "output": 0,
+          "cache_read": 0
         }
       },
       {
-        "id": "deepseek-v4-flash-vision-exp",
-        "name": "DeepSeek V4 Flash Vision Exp",
-        "protocol": "chat",
+        "id": "claude-haiku-5-5",
+        "name": "Claude Haiku 5.5",
+        "protocol": "messages",
         "contextWindow": 1000000,
-        "maxTokens": 384000,
+        "maxTokens": 128000,
         "inputModalities": [
           "text",
           "image"
         ],
         "toolCall": true,
         "reasoning": true,
-        "temperature": true,
+        "temperature": false,
         "efforts": [
           "low",
+          "medium",
           "high",
+          "xhigh",
           "max"
         ],
         "cost": {
-          "input": 0.15,
-          "output": 0.6,
-          "cache_read": 0.003
+          "input": 0.1,
+          "output": 0.5,
+          "cache_read": 0.01,
+          "cache_write": 0.125
         }
       },
       {
         "id": "deepseek-v4-pro",
-        "name": "DeepSeek V4 Pro (New)",
+        "name": "DeepSeek V4 Pro",
         "protocol": "chat",
         "contextWindow": 1000000,
         "maxTokens": 384000,
@@ -2165,7 +2641,7 @@ export const OPEN_CODE_SNAPSHOTS = {
       },
       {
         "id": "deepseek-v4.1-flash",
-        "name": "DeepSeek V4.1 Flash",
+        "name": "DeepSeek V4.1 Flash 1214",
         "protocol": "chat",
         "contextWindow": 1000000,
         "maxTokens": 384000,
@@ -2188,25 +2664,52 @@ export const OPEN_CODE_SNAPSHOTS = {
         }
       },
       {
-        "id": "glm-5.2",
-        "name": "GLM-5.2",
+        "id": "deepseek-v4.1-flash-fast",
+        "name": "DeepSeek V4.1 Flash 1214 Fast",
         "protocol": "chat",
         "contextWindow": 1000000,
-        "maxTokens": 131072,
+        "maxTokens": 384000,
         "inputModalities": [
-          "text"
+          "text",
+          "image"
         ],
         "toolCall": true,
         "reasoning": true,
         "temperature": true,
         "efforts": [
+          "low",
           "high",
           "max"
         ],
         "cost": {
-          "input": 1.4,
-          "output": 4.4,
-          "cache_read": 0.26
+          "input": 0.3,
+          "output": 1.2,
+          "cache_read": 0.006
+        }
+      },
+      {
+        "id": "gemini-4-argon",
+        "name": "Gemini 4 Argon",
+        "protocol": "google",
+        "contextWindow": 1048576,
+        "maxTokens": 65536,
+        "inputModalities": [
+          "text",
+          "image"
+        ],
+        "toolCall": true,
+        "reasoning": true,
+        "temperature": false,
+        "efforts": [
+          "low",
+          "medium",
+          "high"
+        ],
+        "cost": {
+          "input": 4,
+          "output": 20,
+          "cache_read": 0.2,
+          "input_audio": 4
         }
       },
       {
@@ -2257,6 +2760,30 @@ export const OPEN_CODE_SNAPSHOTS = {
         }
       },
       {
+        "id": "glm-5.4",
+        "name": "GLM-5.4",
+        "protocol": "chat",
+        "contextWindow": 1000000,
+        "maxTokens": 131072,
+        "inputModalities": [
+          "text",
+          "image"
+        ],
+        "toolCall": true,
+        "reasoning": true,
+        "temperature": true,
+        "efforts": [
+          "low",
+          "high",
+          "max"
+        ],
+        "cost": {
+          "input": 1.4,
+          "output": 4.4,
+          "cache_read": 0.26
+        }
+      },
+      {
         "id": "gpt-5.6-luna",
         "name": "GPT-5.6 Luna",
         "protocol": "responses",
@@ -2268,7 +2795,7 @@ export const OPEN_CODE_SNAPSHOTS = {
         ],
         "toolCall": true,
         "reasoning": true,
-        "temperature": false,
+        "temperature": true,
         "efforts": [
           "none",
           "low",
@@ -2296,7 +2823,7 @@ export const OPEN_CODE_SNAPSHOTS = {
         ],
         "toolCall": true,
         "reasoning": true,
-        "temperature": false,
+        "temperature": true,
         "efforts": [
           "none",
           "low",
@@ -2310,55 +2837,6 @@ export const OPEN_CODE_SNAPSHOTS = {
           "output": 0.5,
           "cache_read": 0.01,
           "cache_write": 0.125
-        }
-      },
-      {
-        "id": "grok-4.5",
-        "name": "Grok 4.5",
-        "protocol": "responses",
-        "contextWindow": 500000,
-        "maxTokens": 500000,
-        "inputModalities": [
-          "text",
-          "image"
-        ],
-        "toolCall": true,
-        "reasoning": true,
-        "temperature": true,
-        "efforts": [
-          "low",
-          "medium",
-          "high"
-        ],
-        "cost": {
-          "input": 2,
-          "output": 6,
-          "cache_read": 0.3
-        }
-      },
-      {
-        "id": "grok-4.6",
-        "name": "Grok 4.6",
-        "protocol": "responses",
-        "contextWindow": 500000,
-        "maxTokens": 500000,
-        "inputModalities": [
-          "text",
-          "image"
-        ],
-        "toolCall": true,
-        "reasoning": true,
-        "temperature": true,
-        "efforts": [
-          "low",
-          "medium",
-          "high",
-          "xhigh"
-        ],
-        "cost": {
-          "input": 2,
-          "output": 6,
-          "cache_read": 0.5
         }
       },
       {
@@ -2387,36 +2865,14 @@ export const OPEN_CODE_SNAPSHOTS = {
         }
       },
       {
-        "id": "hy3",
-        "name": "Hy3",
+        "id": "hy4",
+        "name": "Hy4",
         "protocol": "chat",
-        "contextWindow": 256000,
-        "maxTokens": 128000,
+        "contextWindow": 1048576,
+        "maxTokens": 65536,
         "inputModalities": [
-          "text"
-        ],
-        "toolCall": true,
-        "reasoning": true,
-        "temperature": true,
-        "efforts": [
-          "none",
-          "low",
-          "high"
-        ],
-        "cost": {
-          "input": 0.14,
-          "output": 0.58,
-          "cache_read": 0.035
-        }
-      },
-      {
-        "id": "hy4-preview",
-        "name": "Hy4 preview",
-        "protocol": "chat",
-        "contextWindow": 1024000,
-        "maxTokens": 64000,
-        "inputModalities": [
-          "text"
+          "text",
+          "image"
         ],
         "toolCall": true,
         "reasoning": true,
@@ -2432,10 +2888,10 @@ export const OPEN_CODE_SNAPSHOTS = {
         }
       },
       {
-        "id": "kimi-k2.6",
-        "name": "Kimi K2.6",
+        "id": "hy4-flash",
+        "name": "Hy4 flash",
         "protocol": "chat",
-        "contextWindow": 262144,
+        "contextWindow": 1048576,
         "maxTokens": 65536,
         "inputModalities": [
           "text",
@@ -2444,31 +2900,14 @@ export const OPEN_CODE_SNAPSHOTS = {
         "toolCall": true,
         "reasoning": true,
         "temperature": true,
-        "efforts": [],
-        "cost": {
-          "input": 0.95,
-          "output": 4,
-          "cache_read": 0.16
-        }
-      },
-      {
-        "id": "kimi-k2.7-code",
-        "name": "Kimi K2.7 Code",
-        "protocol": "chat",
-        "contextWindow": 262144,
-        "maxTokens": 262144,
-        "inputModalities": [
-          "text",
-          "image"
+        "efforts": [
+          "none",
+          "high"
         ],
-        "toolCall": true,
-        "reasoning": true,
-        "temperature": false,
-        "efforts": [],
         "cost": {
-          "input": 0.95,
-          "output": 4,
-          "cache_read": 0.19
+          "input": 0.07,
+          "output": 0.281,
+          "cache_read": 0.003
         }
       },
       {
@@ -2476,7 +2915,7 @@ export const OPEN_CODE_SNAPSHOTS = {
         "name": "Kimi K3",
         "protocol": "chat",
         "contextWindow": 1048576,
-        "maxTokens": 131072,
+        "maxTokens": 1048576,
         "inputModalities": [
           "text",
           "image"
@@ -2490,85 +2929,54 @@ export const OPEN_CODE_SNAPSHOTS = {
         "cost": {
           "input": 3,
           "output": 15,
-          "cache_read": 0.3
+          "cache_read": 0.3,
+          "cache_write": 3
         }
       },
       {
-        "id": "longcat-2.0",
-        "name": "LongCat-2.0",
+        "id": "kimi-k3.1-pro",
+        "name": "Kimi K3.1 Pro",
         "protocol": "chat",
-        "contextWindow": 1000000,
-        "maxTokens": 131072,
+        "contextWindow": 1048576,
+        "maxTokens": 1048576,
         "inputModalities": [
-          "text"
+          "text",
+          "image"
         ],
         "toolCall": true,
         "reasoning": true,
-        "temperature": true,
+        "temperature": false,
+        "efforts": [
+          "low",
+          "high",
+          "max"
+        ],
+        "cost": {
+          "input": 2,
+          "output": 10,
+          "cache_read": 0.2,
+          "cache_write": 2
+        }
+      },
+      {
+        "id": "longcat-2.5",
+        "name": "LongCat-2.5",
+        "protocol": "chat",
+        "contextWindow": 1000000,
+        "maxTokens": 262144,
+        "inputModalities": [
+          "text",
+          "image"
+        ],
+        "toolCall": true,
+        "reasoning": true,
+        "temperature": false,
         "efforts": [],
         "cost": {
           "input": 0.3,
           "output": 1.2,
-          "cache_read": 0.006
-        }
-      },
-      {
-        "id": "longcat-2.5-preview-free",
-        "name": "LongCat 2.5 Preview Free",
-        "protocol": "chat",
-        "contextWindow": 1000000,
-        "maxTokens": 131072,
-        "inputModalities": [
-          "text",
-          "image"
-        ],
-        "toolCall": true,
-        "reasoning": true,
-        "temperature": true,
-        "efforts": [],
-        "cost": {
-          "input": 0,
-          "output": 0,
-          "cache_read": 0
-        }
-      },
-      {
-        "id": "mimo-v2.5",
-        "name": "MiMo V2.5",
-        "protocol": "chat",
-        "contextWindow": 1000000,
-        "maxTokens": 128000,
-        "inputModalities": [
-          "text",
-          "image"
-        ],
-        "toolCall": true,
-        "reasoning": true,
-        "temperature": true,
-        "efforts": [],
-        "cost": {
-          "input": 0.14,
-          "output": 0.28,
-          "cache_read": 0.0028
-        }
-      },
-      {
-        "id": "mimo-v2.5-pro",
-        "name": "MiMo V2.5 Pro",
-        "protocol": "chat",
-        "contextWindow": 1048576,
-        "maxTokens": 128000,
-        "inputModalities": [
-          "text"
-        ],
-        "toolCall": true,
-        "reasoning": true,
-        "temperature": true,
-        "efforts": [],
-        "cost": {
-          "input": 0.435,
-          "output": 0.87,
-          "cache_read": 0.003625
+          "cache_read": 0.006,
+          "cache_write": 0
         }
       },
       {
@@ -2612,26 +3020,6 @@ export const OPEN_CODE_SNAPSHOTS = {
         }
       },
       {
-        "id": "minimax-m2.7",
-        "name": "MiniMax-M2.7",
-        "protocol": "messages",
-        "contextWindow": 204800,
-        "maxTokens": 131072,
-        "inputModalities": [
-          "text"
-        ],
-        "toolCall": true,
-        "reasoning": true,
-        "temperature": true,
-        "efforts": [],
-        "cost": {
-          "input": 0.3,
-          "output": 1.2,
-          "cache_read": 0.06,
-          "cache_write": 0.375
-        }
-      },
-      {
         "id": "minimax-m3",
         "name": "MiniMax-M3",
         "protocol": "messages",
@@ -2652,11 +3040,63 @@ export const OPEN_CODE_SNAPSHOTS = {
         }
       },
       {
-        "id": "muse-spark-1.2-contributor",
-        "name": "Muse Spark 1.2 Contributor",
+        "id": "minimax-m3.1-flash",
+        "name": "MiniMax M3.1 Flash",
+        "protocol": "chat",
+        "contextWindow": 1000000,
+        "maxTokens": 524288,
+        "inputModalities": [
+          "text",
+          "image"
+        ],
+        "toolCall": true,
+        "reasoning": true,
+        "temperature": true,
+        "efforts": [
+          "low",
+          "medium",
+          "high",
+          "xhigh",
+          "max"
+        ],
+        "cost": {
+          "input": 0.15,
+          "output": 0.6,
+          "cache_read": 0.015
+        }
+      },
+      {
+        "id": "minimax-m4",
+        "name": "MiniMax M4",
+        "protocol": "chat",
+        "contextWindow": 1000000,
+        "maxTokens": 262144,
+        "inputModalities": [
+          "text",
+          "image"
+        ],
+        "toolCall": true,
+        "reasoning": true,
+        "temperature": false,
+        "efforts": [
+          "low",
+          "medium",
+          "high",
+          "xhigh",
+          "max"
+        ],
+        "cost": {
+          "input": 0.8,
+          "output": 3.1,
+          "cache_read": 0.05
+        }
+      },
+      {
+        "id": "muse-ember-1.1",
+        "name": "Muse Ember 1.1",
         "protocol": "responses",
         "contextWindow": 1048576,
-        "maxTokens": 131072,
+        "maxTokens": 270000,
         "inputModalities": [
           "text",
           "image"
@@ -2669,85 +3109,19 @@ export const OPEN_CODE_SNAPSHOTS = {
           "low",
           "medium",
           "high",
-          "xhigh"
+          "xhigh",
+          "max"
         ],
         "cost": {
-          "input": 0.1,
-          "output": 0.2,
+          "input": 0.07,
+          "output": 0.35,
           "cache_read": 0.002
-        }
-      },
-      {
-        "id": "muse-spark-1.3-contributor",
-        "name": "Muse Spark 1.3 Contributor",
-        "protocol": "responses",
-        "contextWindow": 1048576,
-        "maxTokens": 131072,
-        "inputModalities": [
-          "text",
-          "image"
-        ],
-        "toolCall": true,
-        "reasoning": true,
-        "temperature": true,
-        "efforts": [
-          "minimal",
-          "low",
-          "medium",
-          "high",
-          "xhigh"
-        ],
-        "cost": {
-          "input": 0.1,
-          "output": 0.2,
-          "cache_read": 0.002
-        }
-      },
-      {
-        "id": "qwen3.6-plus",
-        "name": "Qwen3.6 Plus",
-        "protocol": "chat",
-        "contextWindow": 1000000,
-        "maxTokens": 65536,
-        "inputModalities": [
-          "text",
-          "image"
-        ],
-        "toolCall": true,
-        "reasoning": true,
-        "temperature": true,
-        "efforts": [],
-        "cost": {
-          "input": 0.5,
-          "output": 3,
-          "cache_read": 0.05,
-          "cache_write": 0.625
-        }
-      },
-      {
-        "id": "qwen3.7-max",
-        "name": "Qwen3.7 Max",
-        "protocol": "chat",
-        "contextWindow": 1000000,
-        "maxTokens": 65536,
-        "inputModalities": [
-          "text"
-        ],
-        "toolCall": true,
-        "reasoning": true,
-        "temperature": true,
-        "efforts": [],
-        "cost": {
-          "input": 2.5,
-          "output": 7.5,
-          "cache_read": 0.5,
-          "cache_write": 3.125
         }
       },
       {
         "id": "qwen3.7-plus",
         "name": "Qwen3.7 Plus",
-        "protocol": "chat",
+        "protocol": "messages",
         "contextWindow": 1000000,
         "maxTokens": 65536,
         "inputModalities": [
@@ -2793,7 +3167,7 @@ export const OPEN_CODE_SNAPSHOTS = {
       {
         "id": "qwen3.8-max",
         "name": "Qwen3.8 Max",
-        "protocol": "chat",
+        "protocol": "messages",
         "contextWindow": 1000000,
         "maxTokens": 131072,
         "inputModalities": [
@@ -2814,53 +3188,120 @@ export const OPEN_CODE_SNAPSHOTS = {
           "cache_read": 0.25,
           "cache_write": 2.5
         }
+      },
+      {
+        "id": "qwen4-max",
+        "name": "Qwen4 Max",
+        "protocol": "messages",
+        "contextWindow": 1000000,
+        "maxTokens": 262144,
+        "inputModalities": [
+          "text",
+          "image"
+        ],
+        "toolCall": true,
+        "reasoning": true,
+        "temperature": true,
+        "efforts": [
+          "low",
+          "high",
+          "xhigh"
+        ],
+        "cost": {
+          "input": 1.5,
+          "output": 4.5,
+          "cache_read": 0.075,
+          "cache_write": 1.875
+        }
+      },
+      {
+        "id": "step-5",
+        "name": "Step 5",
+        "protocol": "chat",
+        "contextWindow": 1000000,
+        "maxTokens": 65536,
+        "inputModalities": [
+          "text",
+          "image"
+        ],
+        "toolCall": true,
+        "reasoning": true,
+        "temperature": true,
+        "efforts": [
+          "low",
+          "medium",
+          "high",
+          "xhigh",
+          "max"
+        ],
+        "cost": {
+          "input": 1,
+          "output": 2.7,
+          "cache_read": 0.1
+        }
+      },
+      {
+        "id": "subq-savant-1.4-free",
+        "name": "SubQ Savant 1.4 Free",
+        "protocol": "responses",
+        "contextWindow": 4194304,
+        "maxTokens": 4194304,
+        "inputModalities": [
+          "text",
+          "image"
+        ],
+        "toolCall": true,
+        "reasoning": true,
+        "temperature": false,
+        "efforts": [
+          "low",
+          "high",
+          "max"
+        ],
+        "cost": {
+          "input": 0,
+          "output": 0,
+          "cache_read": 0
+        }
       }
     ],
     "excluded": [
       {
-        "id": "deepseek-flash",
+        "id": "gemini-decision-1",
         "reason": "metadata unavailable for this route and id"
       },
       {
-        "id": "glm-5",
+        "id": "gemini-decision-2",
         "reason": "metadata unavailable for this route and id"
       },
       {
-        "id": "glm-5.1",
+        "id": "gemini-embedding-2",
         "reason": "metadata unavailable for this route and id"
       },
       {
-        "id": "hy3-preview",
+        "id": "gpt-6-luna-decision",
         "reason": "metadata unavailable for this route and id"
       },
       {
-        "id": "kimi-k2.5",
-        "reason": "metadata unavailable for this route and id"
-      },
-      {
-        "id": "mimo-v2-omni",
-        "reason": "metadata unavailable for this route and id"
-      },
-      {
-        "id": "mimo-v2-pro",
-        "reason": "metadata unavailable for this route and id"
-      },
-      {
-        "id": "minimax-m2.5",
-        "reason": "metadata unavailable for this route and id"
-      },
-      {
-        "id": "omen-alpha",
-        "reason": "metadata unavailable for this route and id"
-      },
-      {
-        "id": "qwen3.5-plus",
-        "reason": "metadata unavailable for this route and id"
-      },
-      {
-        "id": "space-bunny-free",
+        "id": "iceman-contributor-free",
         "reason": "model capabilities unavailable"
+      },
+      {
+        "id": "jev-1.14",
+        "reason": "metadata unavailable for this route and id"
+      },
+      {
+        "id": "jev-1.16",
+        "reason": "metadata unavailable for this route and id"
+      },
+      {
+        "id": "qwen3-embedding-8b",
+        "reason": "metadata unavailable for this route and id"
+      },
+      {
+        "id": "text-embedding-3-small",
+        "reason": "metadata unavailable for this route and id"
       }
     ]
   }
-}
+};

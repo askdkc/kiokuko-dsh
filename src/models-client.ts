@@ -147,7 +147,7 @@ function KiokukoModelsPanel(props: Record<string, unknown>): unknown {
       selected = value.headWorker?.current;
     const choice = (role: "head" | "worker", list: any[]) => {
       const saved = list.find(candidate => bindingKey(candidate) === bindingKey(selected?.[role]));
-      return bindingKey(saved ?? (list.length === 1 ? list[0] : undefined));
+      return bindingKey(saved ?? (!selected && list.length === 1 ? list[0] : undefined));
     };
     setHeadChoice(choice("head", candidates?.heads ?? []));
     setWorkerChoice(choice("worker", candidates?.workers ?? []));
@@ -404,8 +404,13 @@ function KiokukoModelsPanel(props: Record<string, unknown>): unknown {
   const selectedHead = headCandidates.find(binding => bindingKey(binding) === headChoice),
     selectedWorker = workerCandidates.find(binding => bindingKey(binding) === workerChoice);
   const pairReady = !!selectedHead && !!selectedWorker;
+  const pairOption = (binding: {provider: string; model: string}) => {
+    const connection = state.connections.find((c: any) => c.id === binding.provider);
+    const uniqueName = connection && !state.connections.some((c: any) => c.id !== connection.id && c.name === connection.name);
+    return (uniqueName ? connection.name : binding.provider) + " / " + binding.model;
+  };
   const pairSummary = (configuration: any) => configuration
-    ? configuration.head.provider + " / " + configuration.head.model + " → " + configuration.worker.provider + " / " + configuration.worker.model
+    ? pairOption(configuration.head) + " → " + pairOption(configuration.worker)
     : "Ordinary model selection";
   const savePair = async (scope: "current" | "default", enabled: boolean) => {
     if (enabled && !pairReady) throw new Error("Choose an available connection for both models");
@@ -416,7 +421,7 @@ function KiokukoModelsPanel(props: Record<string, unknown>): unknown {
     await modelsApi({
       op: "head-worker", scope, revision: state.revision,
       ...(scope === "current" ? { sessionId } : {}),
-      configuration: enabled ? { preset: "gpt-6.1-sol-deepseek-v4.1-flash", head: retainEffort("head", selectedHead), worker: retainEffort("worker", selectedWorker) } : null,
+      configuration: enabled ? { preset: pair.preset, head: retainEffort("head", selectedHead), worker: retainEffort("worker", selectedWorker) } : null,
     });
     await load();
     if (mounted.current && currentSession.current === sessionId)
@@ -428,8 +433,8 @@ function KiokukoModelsPanel(props: Record<string, unknown>): unknown {
     jsx("label", { children: jsxs(Fragment, { children: [label, jsxs("select", {
       "aria-label": label, value, disabled: busy || !candidates.length,
       onChange: (event: any) => change(event.target.value),
-      children: [jsx("option", { value: "", children: candidates.length ? "Choose connection…" : "Unavailable" }),
-        ...candidates.map(binding => jsx("option", { value: bindingKey(binding), children: binding.provider + " / " + binding.model }, bindingKey(binding)))],
+      children: [jsx("option", { value: "", children: candidates.length ? "Choose model…" : "Unavailable" }),
+        ...candidates.map(binding => jsx("option", { value: bindingKey(binding), children: pairOption(binding) }, bindingKey(binding)))],
     })] }) });
   return jsxs("section", {
     className: "kiokuko-models-panel",
@@ -455,14 +460,14 @@ function KiokukoModelsPanel(props: Record<string, unknown>): unknown {
         "aria-label": "Head/worker pair",
         children: [
           jsx("legend", { children: "Head/worker pair (optional)" }),
-          jsx("p", { children: "GPT-6.1-Sol head + DeepSeek V4.1 Flash subagents for normal chat and Lisp. Both exact models must be available; there is no automatic replacement." }),
+          jsx("p", { children: "Choose GPT-6.3 Astra or another OpenAI model for normal chat and Lisp. For DeepSeek V4.1 Flash 1214 subagents, choose OpenCode Zen or Go." }),
           jsx("p", { children: "Current chat: " + (sessionId ? pairSummary(pair?.current) : "Open a chat to select its pair") }),
           jsx("p", { children: "Default for new chats: " + pairSummary(pair?.default) }),
-          jsx("p", { children: "Candidates are catalog entries. Connection availability is checked when you apply the pair." }),
+          jsx("p", { children: "Both models are checked when you apply the pair. Unavailable models are never replaced automatically." }),
           ...(pair?.currentAvailable === false ? [jsx("p", { role: "status", children: "The saved head/worker pair is unavailable. Reconnect its exact models or choose another available pair." })] : []),
           ...((pair?.candidates?.problems ?? []) as string[]).map(problem => jsx("p", { role: "status", children: problem }, problem)),
-          pairSelect("Head connection · GPT-6.1-Sol", headChoice, headCandidates, setHeadChoice),
-          pairSelect("Worker connection · DeepSeek V4.1 Flash", workerChoice, workerCandidates, setWorkerChoice),
+          pairSelect("Head model · OpenAI", headChoice, headCandidates, setHeadChoice),
+          pairSelect("Worker model · DeepSeek V4.1 Flash", workerChoice, workerCandidates, setWorkerChoice),
           button("Use pair in current chat", () => void run(() => savePair("current", true)), !sessionId || !pairReady),
           button("Pair default for new chats", () => void run(() => savePair("default", true)), !pairReady),
           button("Disable pair in current chat", () => void run(() => savePair("current", false)), !sessionId || !pair?.current),

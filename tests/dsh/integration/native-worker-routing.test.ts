@@ -62,6 +62,8 @@ for (const mode of ['foreground', 'parallel', 'parallel-staggered', 'fork', 'fai
   const profileDir = join(temporary, 'profiles/spec')
   const repository = join(temporary, 'repository')
   const headProvider = 'kiokuko-test-head', workerProvider = 'kiokuko-test-worker'
+  const useGo = mode === 'foreground' || mode === 'fork' || mode === 'lisp'
+  const workerModel = useGo ? 'deepseek-v4.1-flash' : 'deepseek-flash'
   let ctx: any
   let adapter: ReturnType<typeof createDshHostAdapter> | undefined
   let composition: Awaited<ReturnType<typeof mountDshComposition>> | undefined
@@ -113,22 +115,23 @@ for (const mode of ['foreground', 'parallel', 'parallel-staggered', 'fork', 'fai
       else process.env.DSH_AUTH_CREDENTIALS = previousModelCredentials
     })
     await writeFile(modelCredentials, JSON.stringify({ version: 1, providers: {
-      openai: { type: 'api_key', key: 'fixture' }, deepseek: { type: 'api_key', key: 'fixture' },
+      openai: { type: 'api_key', key: 'fixture' }, [useGo ? 'opencode-go' : 'deepseek']: { type: 'api_key', key: 'fixture' },
     } }))
     const model = (id: string) => ({ id, name: id, contextWindow: 131072, maxTokens: 32768 })
     await writeFile(join(profileDir, 'kiokuko-models.json'), JSON.stringify({
       version: 1, revision: 1,
       connections: [
         { id: headProvider, kind: 'openai', name: 'Head', protocol: 'responses', baseURL: 'http://127.0.0.1:1',
-          models: [{ ...model('gpt-6.1-sol'), reasoning: true, reasoningEfforts: { low: 'low', high: 'high' } }] },
-        { id: workerProvider, kind: 'deepseek', name: 'Worker', protocol: 'chat-completions', baseURL: 'http://127.0.0.1:1',
-          models: [model('deepseek-flash')] },
+          models: [{ ...model('gpt-6.3-astra'), reasoning: true, reasoningEfforts: { low: 'low', high: 'high' } }] },
+        useGo ? { id: workerProvider, kind: 'opencode-go', name: 'OpenCode Go', protocol: 'chat-completions', baseURL: 'https://opencode.ai/zen/go/v1' }
+          : { id: workerProvider, kind: 'deepseek', name: 'Worker', protocol: 'chat-completions', baseURL: 'http://127.0.0.1:1',
+          models: [model(workerModel)] },
       ],
       sessionHeadWorkers: {
         'standard-parent': {
           preset: HEAD_WORKER_PRESET,
-          head: { provider: headProvider, model: 'gpt-6.1-sol' },
-          worker: { provider: workerProvider, model: 'deepseek-flash' },
+          head: { provider: headProvider, model: 'gpt-6.3-astra' },
+          worker: { provider: workerProvider, model: workerModel },
         },
       },
       sessionHeadWorkerRevisions: { 'standard-parent': 1 },
@@ -233,7 +236,7 @@ for (const mode of ['foreground', 'parallel', 'parallel-staggered', 'fork', 'fai
           { type: 'finish', reason: { kind: 'tool-calls' } },
         ]
         const parentStep = child || !options.tools?.length ? 0 : ++parentRequests
-        if (!child && (mode === 'same-head' || mode === 'same-head-effort') && parentStep === 4) parent.agent.session.append('model/selection', { provider: headProvider, model: 'gpt-6.1-sol', ...(mode === 'same-head-effort' ? { reasoningEffort: 'low' } : {}) })
+        if (!child && (mode === 'same-head' || mode === 'same-head-effort') && parentStep === 4) parent.agent.session.append('model/selection', { provider: headProvider, model: 'gpt-6.3-astra', ...(mode === 'same-head-effort' ? { reasoningEffort: 'low' } : {}) })
         if (child && mode === 'revoked-child-tool') parent.agent.session.append('model/selection', { provider: 'mock', model: 'mock' })
         const chunks = child && mode === 'revoked-child-tool' ? mock.toolCallResponse('stale-tool', 'worker_effect', {}) : child ? mock.textResponse('CHILD_COMPLETE')
           : mode === 'fork' && parentStep === 1 ? mock.textResponse('PARENT_SEED')
@@ -326,9 +329,9 @@ for (const mode of ['foreground', 'parallel', 'parallel-staggered', 'fork', 'fai
     const workerRequests = requests.filter(request => request.sessionId !== 'standard-parent')
     assert.deepEqual(
       [...new Set(workerRequests.map(request => `${request.provider}/${request.model}`))],
-      [`${workerProvider}/deepseek-flash`],
+      [`${workerProvider}/${workerModel}`],
     )
-    assert.ok(requests.some(request => request.sessionId === 'standard-parent' && request.provider === headProvider && request.model === 'gpt-6.1-sol'))
+    assert.ok(requests.some(request => request.sessionId === 'standard-parent' && request.provider === headProvider && request.model === 'gpt-6.3-astra'))
     assert.equal(parent.agent.options.provider, 'mock', 'head overlay must not mutate the original native model')
     if (mode === 'same-head-effort') assert.ok(requests.some(request => request.sessionId === 'standard-parent' && request.provider === headProvider && request.reasoningEffort === 'low'), 'same head effort updates must reach the parent provider')
     if (mode === 'revoked-child-tool') assert.equal(childToolEffects, 0, 'an in-flight child response cannot execute tools after disabling its selection')

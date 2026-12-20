@@ -63,17 +63,18 @@ npm run test:evaluation:model-routing -- --live --provider laya --config PATH
 
 ## ヘッド／ワーカー構成
 
-実行方式の質問では、現在のDSHモデル（`通常実行`）か、固定の
-**GPT-6.1-Sol ヘッド + DeepSeek V4.1 Flash サブエージェント**のペアを選べます。
-ペアは両方の正確なモデルIDを実登録一覧で検証した後に採用し、モデルの自動代替は行いません。
-ペアは論理作業ごと、またはセッションごとに保存され、実行中の構成を書き換えません。
-エージェント単位の組み立て／要求フックが一つの要求で同じ構成を使い、
-終了後は通常モデルへ戻します。
+Web の **Settings → Kiokuko Models → Head/worker pair** で、通常チャットと Lisp の
+親モデルとサブエージェントのモデルを別々に選べます。
 
-OpenAIの割り当ては [OpenAIのモデルガイド](https://developers.openai.com/api/docs/models) に基づく
-**gpt-6.1-sol**（ヘッド）と **gpt-6.1-luna**／DeepSeek **V4.1 Flash**（サブエージェント）です。
-Codex接続では dsh-codex の登録IDを用います。プロバイダー・モデルの正確なIDを
-DSHに渡し、表示名の部分一致による代用はありません。
+1. **Head model** で、たとえば **OpenCode Zen / `gpt-6.3-astra`** を選びます。
+   接続先のカタログにあれば、`gpt-6.2-sol` や `gpt-6-luna` なども選べます。
+2. **Worker model** で **OpenCode Zen** または **OpenCode Go** の
+   `deepseek-v4.1-flash`（DeepSeek V4.1 Flash 1214）を選びます。
+3. 現在のチャットには **Use pair in current chat**、新しいチャットの既定値には
+   **Pair default for new chats** を押します。既定値を変更しても既存のチャットには影響しません。
+
+保存時と実行時に、両方の接続とモデル ID を確認します。
+以前に保存した Astra や Sol のペアも、元のモデル ID のまま使えます。
 
 DSHがプロバイダーの認証・通信・モデル検証を所有します。認証・利用枠・
 モデル利用不可のエラーでは自動代替せず、次の要求に使う構成を再選択します。
