@@ -31,18 +31,20 @@ function completeResponseSignatures(blocks: (SharedV4ProviderOptions | undefined
 const APIS = { messages: 'anthropic-messages', responses: 'openai-responses', chat: 'openai-completions', google: 'google-generative-ai' }
 export interface ReplayProjection { blocks: (SharedV4ProviderOptions | undefined)[]; callIds: Map<string, string>; trusted: boolean; foreign: boolean }
 /** Validate the entire aligned envelope before restoring any signature or item id. */
-export function projectReplay(source: unknown, content: readonly ContentBlock[], model: OpenCodeModel, route: string, warn?: (reason: string) => void): ReplayProjection {
+export function projectReplay(source: unknown, content: readonly ContentBlock[], model: OpenCodeModel, route: string, warn?: (reason: string) => void, connectionId = route): ReplayProjection {
   const message = record(source); const envelope = record(message?.replayState)
   // A model switch deliberately discards provider-specific replay data. It is
   // distinct from a damaged native envelope, whose signature checks still apply.
-  const foreign = typeof message?.provider === 'string' && !!message.provider && typeof message.model === 'string' && !!message.model && (message.provider !== route || message.model !== model.id)
+  const foreign = typeof message?.provider === 'string' && !!message.provider && typeof message.model === 'string' && !!message.model && (message.provider !== connectionId || message.model !== model.id)
   const empty = (): ReplayProjection => ({ blocks: content.map(() => undefined), callIds: new Map(), trusted: false, foreign })
   if (foreign) return empty()
   if (!envelope) { if (message?.replayState !== undefined) warn?.('OpenCode history: malformed replay envelope; retaining message content'); return empty() }
   try {
     const response = record(envelope.response)
-    if (!response || response.provider !== message?.provider || response.model !== message?.model) throw new Error('replay identity does not match its message')
-    if (message?.provider !== route || message?.model !== model.id) throw new Error('replay belongs to another route or model')
+    // DSH records the registered connection on the message. The adapter records
+    // its underlying Zen/Go route in the envelope. Verify both independently.
+    if (!response || response.provider !== route || response.model !== message?.model) throw new Error('replay identity does not match its message')
+    if (message?.provider !== connectionId || message?.model !== model.id) throw new Error('replay belongs to another route or model')
     const owned = response.kind === 'dsh-opencode' && response.version === 1 && response.protocol === model.protocol
     const pi = response.kind === 'pi-ai' && response.version === 2 && response.api === APIS[model.protocol]
     if (pi && !['stop', 'length', 'toolUse', 'error', 'aborted'].includes(String(response.stopReason))) throw new Error('invalid pi replay stop reason')

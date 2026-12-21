@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createServer } from "node:http";
 import type { LlmAdapter } from "@deepseek-ai/dsh-llm";
-import { createUserMessage } from "@deepseek-ai/dsh-llm";
+import { BlockAssembler, createToolResultMessage, createUserMessage } from "@deepseek-ai/dsh-llm";
 import { createChatGPT } from "../../../src/dsh/models/vendor/chatgpt-devkit/index.js";
 import { SignJWT, generateKeyPair, exportJWK } from "jose";
 import type { HeadWorkerConfiguration } from "../../../src/dsh/head-worker-configuration.js";
@@ -213,6 +213,49 @@ for (const modelApi of ['legacy', 'current'] as const) test(`Web ${modelApi} mod
     if(previous===undefined)delete process.env.DSH_AUTH_CREDENTIALS;else process.env.DSH_AUTH_CREDENTIALS=previous;
     await rm(dir,{recursive:true,force:true});
   }
+});
+
+test("DeepSeek retains tool reasoning only for the active OpenCode Go connection and exchange", async t => {
+  const f = await fixture();
+  try {
+    const kind = "opencode-go", model = "deepseek-v4.1-flash", provider = "kiokuko-opencode-go-fixture";
+    const [name, baseURL, protocol] = CONNECTION_DEFAULTS[kind];
+    await f.service.save(ConnectionSchema.parse({ id: provider, kind, name, baseURL, protocol }), 0);
+    await f.service.setKey(provider, "fixture-key");
+    const bodies: any[] = [];
+    t.mock.method(globalThis, "fetch", async (_url: unknown, init: RequestInit) => {
+      bodies.push(JSON.parse(String(init.body)));
+      const deltas = [
+        { role: "assistant", reasoning_content: "already checked the first file" },
+        { tool_calls: [{ index: 0, id: "probe", type: "function", function: { name: "read", arguments: "{}" } }] },
+        {},
+      ];
+      const events = deltas.map((delta, index) => ({ id: "response", choices: [{ index: 0, delta, finish_reason: index === 2 ? "tool_calls" : null }] }));
+      return new Response(events.map(event => "data: " + JSON.stringify(event) + "\n\n").join("") + "data: [DONE]\n\n",
+        { headers: { "content-type": "text/event-stream" } });
+    });
+    const user = createUserMessage({ content: [{ type: "text", text: "Fix the issue" }], source: { kind: "user" } });
+    const call = await f.adapter().prepareCall(provider, model);
+    const assembler = new BlockAssembler();
+    for await (const chunk of call.stream({ provider, model, messages: [user] })) assembler.push(chunk);
+    const reply = assembler.message({ provider, model, replayState: assembler.replayState });
+    const tool = reply.content.find(block => block.type === "tool-call");
+    assert.ok(tool);
+    const result = createToolResultMessage({ callId: tool.id, content: [{ type: "text", text: "file" }], isError: false });
+    const reminder = createUserMessage({ content: [{ type: "text", text: "Updated context" }], source: { kind: "runtime-context" } });
+    const history = [user, reply, result, reminder];
+    await collect(call.stream({ provider, model, messages: history }));
+    await collect(call.stream({ provider, model, messages: [user, { ...reply, source: { ...reply.source, provider: "kiokuko-other" } }, result] }));
+    await collect(call.stream({ provider, model, messages: [...history, user] }));
+    const damaged = { ...reply, source: { ...reply.source, replayState: {
+      ...assembler.replayState, response: { kind: "dsh-opencode", version: 1, protocol: "chat", provider: "opencode", model },
+    } } };
+    await collect(call.stream({ provider, model, messages: [user, damaged, result] }));
+    assert.equal(bodies[1].messages[1].reasoning_content, "already checked the first file");
+    for (const body of bodies.slice(1)) assert.equal(body.messages[1].tool_calls[0].id, body.messages[2].tool_call_id);
+    for (const body of bodies.slice(2)) assert.equal(body.messages[1].reasoning_content, undefined);
+    assert.equal(reply.source.provider, provider);
+  } finally { await f.close(); }
 });
 
 test("OpenCode Zen heads pair with the exact Flash 1214 route on Zen and Go", async () => {

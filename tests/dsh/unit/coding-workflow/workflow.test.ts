@@ -234,6 +234,11 @@ test('public apply schema, minimum example and validation errors agree with exec
     assert.ok(apply.parameters.anyOf.some((branch: any) => branch.properties.action.const === 'annotate'
       && !branch.required.includes('expectedRevision')))
     const execution = (callId: string) => ({ name: 'coding_workflow_apply', callId, agent: host.agent, signal: new AbortController().signal })
+    const refs = apply.parameters.anyOf.find((branch: any) => branch.properties.action.const === 'annotate').properties.evidenceRefs
+    assert.equal(refs.items.pattern, undefined, 'do not send Unicode property escapes to provider schema parsers')
+    for (const ref of ['line\nbreak', 'obscured\u200bref']) {
+      await assert.rejects(apply.execute({ action: 'annotate', notes: 'test', evidenceRefs: [ref] }, execution('invalid-ref')), /evidenceRefs/)
+    }
     await assert.rejects(apply.execute({ action: 'propose', definition }, execution('missing-revision')), /expectedRevision.*current revision/s)
     const invalid = structuredClone(definition); invalid.items[0]!.itemId = invalid.goal.goalId
     await assert.rejects(apply.execute({ action: 'propose', expectedRevision: 1, definition: invalid }, execution('duplicate')), /Duplicate IDs: goal.*unique/s)

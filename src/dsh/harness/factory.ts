@@ -16,6 +16,7 @@ import { interruptedTurnClosers, ToolCallRecovery, type Session, type SessionEve
 import { renderPrompt, renderContextSections, joinContextSections } from '@deepseek-ai/dsh-system-prompt'
 import { KiokukoInbox } from './inbox.js'
 import { normalizeModelStreamFailure } from './model-stream-failure.js'
+import { createDeepSeekLoopDetector } from './deepseek-reasoning.js'
 import { KiokukoHarnessLifecycle } from './lifecycle.js'
 import { KIOKUKO_DSH_SOURCE_KIND } from '../plugin-source.js'
 import { memoryFailureDiagnostic } from '../memory-failure.js'
@@ -139,6 +140,7 @@ export class KiokukoHarnessAgent implements Agent {
   private driver: Promise<void>|undefined; private maintenance: Promise<unknown>|undefined; private abort: AbortController|undefined
   private ready=false; private disposed=false; private wake=false; private turn=0; private step=0; private streamRevision=0
   private claimedInputs:readonly UserMessage[]=[]
+  private reasoningRecoveryTurn?: number
   private checkRestoredHeader: boolean
   private headerSeen=false
   private runtimeContextCache?: {
@@ -419,6 +421,16 @@ export class KiokukoHarnessAgent implements Agent {
     for(const message of messages)this.commitInput(message)
     for(;;){try{return await this.requestAttempt(signal,assembly,modelSelection,toolSet,snapshot)}catch(error){
       if(signal.aborted||!(error instanceof LlmError))throw error
+      if (error.code === 'REASONING_LOOP') {
+        if (this.reasoningRecoveryTurn === this.turn || this.inbox.nextTurn.length || this.inbox.nextStep.length) throw error
+        this.reasoningRecoveryTurn = this.turn
+        this.commitInput(createUserMessage({
+          source: { kind: KIOKUKO_DSH_SOURCE_KIND, form: 'instructions' },
+          content: [{ type: 'text', text: 'The previous attempt simulated tool results in reasoning. No calls from that attempt ran. Continue from recorded results. Use a native tool call for the next action or answer directly.' }],
+        }))
+        this.audit('model','retry')
+        continue
+      }
       const recovery=await this.dispatch.waterfall('agent/request-error',{turn:this.turn,step:this.step,provider:this.attemptedProvider??'',failure:error.failure,retryPolicy:this.retryPolicy,signal},async()=>undefined)
       if(recovery?.kind!=='retry')throw error
       this.audit('model','retry')
@@ -460,9 +472,11 @@ export class KiokukoHarnessAgent implements Agent {
       const history=projectRequestSourceMessages(this,projectRuntimeContextMessages(this.session.deriveMessages()));history.forEach(message=>deepFreeze(message));Object.freeze(history)
       const request=markAgentLoopRequest(Object.freeze({...prepared.config,messages:history,
         ...(tools.length?{tools:deepFreeze(structuredClone(tools))}:{}),toolHistory:this.session.toolHistory(),sessionId:this.session.id,signal}))
+      const simulatedTools = createDeepSeekLoopDetector(prepared.config.model)
       for await(const chunk of prepared.stream(request)) {
         signal.throwIfAborted();const timed=accumulator.push({time:Date.now(),chunk});assembler.push(timed.chunk)
         this.dispatch.emit('agent/assistant-stream',{frame:{type:'chunk',attemptId,revision,index:count++,time:timed.time,chunk:timed.chunk}})
+        if (simulatedTools?.(chunk)) throw llmError('DeepSeek repeatedly simulated tool calls and results while thinking. The attempt was stopped before tool execution.', 'REASONING_LOOP')
       }
       signal.throwIfAborted()
       const content=assembler.blocks(), stream=[...accumulator.snapshot()]
@@ -477,7 +491,8 @@ export class KiokukoHarnessAgent implements Agent {
       // normal stop. Keep that stream in the attempt log, outside prompt history.
       if(calls.length===0) {
         const text=content.flatMap(block=>block.type==='text'?[block.text]:[]).join('').trimStart()
-        if(text.startsWith('<thinking>')&&!text.includes('</thinking>')) {
+        if((text.startsWith('<thinking>')&&!text.includes('</thinking>')) ||
+          (simulatedTools && !text && content.some(block => block.type === 'reasoning'))) {
           const message=finish.kind==='max-tokens'
             ? 'The model reached its output limit before answering.'
             : 'The model stopped before finishing its reasoning or returning an answer.'

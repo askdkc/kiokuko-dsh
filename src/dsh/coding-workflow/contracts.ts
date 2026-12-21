@@ -103,7 +103,10 @@ export interface CodingWorkflow extends CodingIdentity {
 export const CodingAnnotationSchema = z.object({
   action: z.literal('annotate'),
   notes: text,
-  evidenceRefs: z.array(z.string().min(1).max(256).regex(/^[^\p{Cc}\p{Cf}]+$/u)).max(32).optional(),
+  // Keep Unicode validation local. JSON Schema patterns cannot carry the JS /u flag.
+  evidenceRefs: z.array(z.string().min(1).max(256)
+    .refine(ref => !/[\p{Cc}\p{Cf}]/u.test(ref), 'Control and format characters are not allowed')
+    .describe('Evidence reference without control or format characters')).max(32).optional(),
 }).strict()
 export type CodingAnnotationInput = z.infer<typeof CodingAnnotationSchema>
 export const CODING_WORKFLOW_SERVICE = 'kiokukoCodingWorkflow'

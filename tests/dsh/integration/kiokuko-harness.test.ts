@@ -321,7 +321,76 @@ test('custom provider failure facts reach recovery, notifications and durable tu
   } finally { await f.close() }
 })
 
+for (const repeats of [false, true]) {
+  test(`DeepSeek reasoning simulating tool rounds is cut off and retried once (repeats=${repeats})`, async () => {
+    const f = await fixture(true)
+    try {
+      const histories: string[] = []
+      let exhausted = 0, closed = 0, executions = 0
+      f.ctx.tools.register({
+        name: 'probe', description: 'Check the file.', parameters: { type: 'object' },
+        output: { schema: { type: 'string' }, render: (_args, value) => [{ type: 'text', text: String(value) }] },
+        execute: async () => { executions++; return 'real result' },
+      })
+      f.ctx.on('llm/stream', async function* (options, next) {
+        histories.push(JSON.stringify(options.messages))
+        if (histories.length === 2) {
+          // Mentioning one example in reasoning must not suppress a native tool call.
+          yield { type: 'block-end', index: 0, block: { type: 'reasoning', text: '<｜DSML｜ calls>example</｜DSML｜ calls>' } }
+          yield { type: 'block-end', index: 1, block: { type: 'tool-call', id: 'real-call' as any, name: 'probe', arguments: '{}' } }
+          yield { type: 'finish', reason: { kind: 'tool-calls' } }
+          return
+        }
+        if (histories.length > 3 || (histories.length === 3 && !repeats)) { yield* next(); return }
+        try {
+          yield { type: 'block-start', index: 0, blockType: 'reasoning' }
+          for (const text of ['<｜DS', 'ML｜ calls>fake tool</｜DSML｜ calls>\n<function_', 'results>fake result</function_results>\n<｜DSML｜ ca', 'lls>']) {
+            yield { type: 'reasoning-delta', index: 0, text }
+          }
+          exhausted++
+          yield { type: 'finish', reason: { kind: 'max-tokens' } }
+        } finally { closed++ }
+      })
+      const { agent } = await f.ctx.agents.create({ sessionId: SessionId('deepseek-loop') })
+      agent.model.select({ provider: 'harness-fixture', model: 'deepseek-v4.1-flash' })
+      agent.followup(createUserMessage({ content: [{ type: 'text', text: 'Fix the issue.' }], source: { kind: 'user' } }))
+      await agent.whenIdle()
+      const events = agent.session.snapshotEvents()
+      assert.equal(exhausted, 0)
+      assert.equal(closed, repeats ? 2 : 1)
+      assert.equal(histories.length, 3)
+      assert.match(histories[1]!, /Fix the issue/)
+      assert.doesNotMatch(histories[1]!, /fake tool|fake result/)
+      assert.match(histories[2]!, /real result/)
+      assert.equal(events.filter(event => event.type === 'assistant/attempt').length, closed)
+      assert.equal(executions, 1)
+      assert.deepEqual(events.filter(event => event.type === 'tool/call').map(event => event.data.callId), ['real-call'])
+      const reason = events.filter(event => event.type === 'turn/end').at(-1)?.data.reason
+      assert.equal(reason?.kind, repeats ? 'error' : 'completed')
+      if (reason?.kind === 'error') assert.equal(reason.error.code, 'REASONING_LOOP')
+    } finally { await f.close() }
+  })
+}
+
 for (const finish of ['max-tokens', 'stop'] as const) {
+  test(`DeepSeek reasoning alone never becomes an answer after ${finish}`, async () => {
+    const f = await fixture(true)
+    try {
+      f.ctx.on('llm/stream', async function* () {
+        yield { type: 'block-end', index: 0, block: { type: 'reasoning', text: 'unfinished draft' } }
+        yield { type: 'finish', reason: { kind: finish } }
+      })
+      const { agent } = await f.ctx.agents.create({ sessionId: SessionId('deepseek-reasoning-only') })
+      agent.model.select({ provider: 'harness-fixture', model: 'deepseek-v4.1-flash' })
+      agent.followup(createUserMessage({ content: [{ type: 'text', text: 'Please continue.' }], source: { kind: 'user' } }))
+      await agent.whenIdle()
+      const events = agent.session.snapshotEvents()
+      assert.equal(events.filter(event => event.type === 'assistant/attempt').length, 1)
+      assert.equal(events.some(event => event.type === 'assistant/message'), false)
+      assert.equal(events.filter(event => event.type === 'turn/end').at(-1)?.data.reason.kind, 'error')
+    } finally { await f.close() }
+  })
+
   test(`harness retains unfinished thinking as a failed attempt after ${finish}`, async () => {
     const f = await fixture(true)
     try {

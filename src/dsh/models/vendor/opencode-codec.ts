@@ -70,10 +70,21 @@ function recoveredCallText(callId: string, call: RecoverableMalformedCall): stri
   return `[Previous tool call ${JSON.stringify(boundedLabel(call.name))} (id ${JSON.stringify(boundedLabel(callId))}) was rejected because its arguments were not valid JSON. The tool returned: ${call.feedback}\nGenerate a new call with valid JSON arguments only if the operation is still necessary and has not already succeeded. Do not reuse or repair the stored arguments.]`
 }
 
-export async function encodePrompt(options: GenerateOptions, model: OpenCodeModel, attachments?: () => AttachmentStore | undefined, warn?: (reason: string) => void): Promise<LanguageModelV4Prompt> {
+// Host reminders can arrive mid-exchange. Only a new human request resets reasoning.
+function lastUserRequest(messages: readonly GenerateOptions['messages'][number][]): number {
+  for (let i = messages.length - 1; i >= 0; i--) {
+    const message = messages[i]!
+    if (message.role === 'user' && (!message.source || message.source.kind === 'user')) return i
+  }
+  return -1
+}
+
+export async function encodePrompt(options: GenerateOptions, model: OpenCodeModel, attachments?: () => AttachmentStore | undefined, warn?: (reason: string) => void, connectionId = options.provider): Promise<LanguageModelV4Prompt> {
     const prompt: LanguageModelV4Prompt = []; const names = new Map<string, string>(); const callIds = new Map<string, string>(); const wireIds = new Set<string>()
     if (options.system) prompt.push({ role: 'system', content: options.system })
     const projection = projectToolUpdates(options.messages, options.tools, undefined, options.toolHistory)
+    const deepSeek = model.protocol === 'chat' && model.id.startsWith('deepseek-')
+    const lastRequest = deepSeek ? lastUserRequest(projection.messages) : -1
     const recoveredCalls = recoverableMalformedCalls(projection.messages, model.protocol)
     let imageBytes = 0
     const imagePart = async (block: Extract<ContentBlock, { type: 'image' }>) => {
@@ -94,7 +105,7 @@ export async function encodePrompt(options: GenerateOptions, model: OpenCodeMode
       prompt.push({ role: 'user', content: toolImages })
       toolImages = []
     }
-    for (const message of projection.messages) {
+    for (const [position, message] of projection.messages.entries()) {
       if (message.role !== 'tool') flushToolImages()
       if (message.role === 'system') { prompt.push({ role: 'system', content: message.content.filter(block => block.type === 'text').map(block => block.text).join('\n') }); continue }
       if (message.role === 'developer') {
@@ -122,7 +133,8 @@ export async function encodePrompt(options: GenerateOptions, model: OpenCodeMode
           output: message.isError ? { type: 'error-text', value: parts.map(part => part.type === 'text' ? part.text : '[image]').join('\n') } : { type: 'content', value: parts } }] }); continue
       }
       const content: Extract<LanguageModelV4Prompt[number], { role: 'assistant' }>['content'] = []
-      const replay = projectReplay('source' in message ? message.source : undefined, message.content, model, options.provider, warn)
+      const replay = projectReplay('source' in message ? message.source : undefined, message.content, model, options.provider, warn,
+        deepSeek ? connectionId : options.provider)
       for (const [original, wire] of replay.callIds) callIds.set(original, wire)
       for (const [index, block] of message.content.entries()) {
         const providerOptions = replay.blocks[index]
@@ -130,6 +142,8 @@ export async function encodePrompt(options: GenerateOptions, model: OpenCodeMode
         else if (block.type === 'file') content.push({ type: 'text', text: fileHandleText(block.attachment, attachments?.()?.fileHostPath(block.attachment)) })
         else if (block.type === 'reasoning' && message.role === 'assistant') {
           if (replay.foreign) continue
+          if (deepSeek && (!replay.trusted || position <= lastRequest ||
+            !message.content.some(part => part.type === 'tool-call' && !recoveredCalls.has(part.id)))) continue
           requireReplaySignature(block, model.protocol, providerOptions)
           content.push({ type: 'reasoning', text: block.text, ...(providerOptions ? {providerOptions} : {}) })
         } else if (block.type === 'tool-call' && message.role === 'assistant') {
@@ -155,7 +169,8 @@ export async function encodePrompt(options: GenerateOptions, model: OpenCodeMode
           content.push(await imagePart(block))
         }
       }
-      if (content.length || !replay.foreign) prompt.push({ role: message.role, content } as LanguageModelV4Prompt[number])
+      if (!content.length && (replay.foreign || (deepSeek && message.role === 'assistant'))) continue
+      prompt.push({ role: message.role, content } as LanguageModelV4Prompt[number])
     }
     flushToolImages()
     return prompt

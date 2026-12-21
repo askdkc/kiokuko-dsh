@@ -72,6 +72,7 @@ function sameToolArguments(streamed: string, complete: string): boolean {
 }
 
 interface Options {
+  connectionId?: string
   catalogs: ReadonlyMap<OpenCodeRoute, OpenCodeCatalog>; store: CredentialFile
   attachments?: () => AttachmentStore | undefined; fetcher?: typeof fetch
   overrides?: Record<string, Record<string, { contextWindow?: number; maxTokens?: number }>>
@@ -120,7 +121,7 @@ export class OpenCodeAdapter extends LlmAdapter {
     options.signal?.throwIfAborted()
     if (options.tools?.length && !descriptor.toolCall) throw llmError('This OpenCode model does not support tool calls', 'UNSUPPORTED_CAPABILITY')
     if (options.reasoningEffort && !descriptor.efforts.includes(options.reasoningEffort)) throw llmError('Unsupported reasoning effort for this model', 'UNSUPPORTED_CAPABILITY')
-    const prompt = await encodePrompt(options, descriptor, this.options.attachments, this.options.warn)
+    const prompt = await encodePrompt(options, descriptor, this.options.attachments, this.options.warn, this.options.connectionId)
     const credential = await this.options.store.read(options.provider)
     if (credential?.type !== 'api_key' || !credential.key?.trim()) throw llmError(`Run /auth login ${options.provider}`, 'AUTH')
     const headers = { ...attributionHeaders(), 'x-opencode-session': options.sessionId ?? randomUUID() }

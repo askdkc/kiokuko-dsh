@@ -562,6 +562,7 @@ export class KiokukoModelsService {
           connection: c,
           underlying: c.kind,
           adapter: new OpenCodeAdapter({
+            connectionId: c.id,
             catalogs: new Map([[c.kind, catalog]]),
             store: this.options.credentials,
             ...(this.options.attachments
