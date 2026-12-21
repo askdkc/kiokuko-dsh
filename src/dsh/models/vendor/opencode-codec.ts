@@ -85,7 +85,17 @@ export async function encodePrompt(options: GenerateOptions, model: OpenCodeMode
       if (imageBytes > 20 * 1024 * 1024) throw llmError('Image request exceeds 20 MiB', 'IMAGE_OFFLOAD_REQUIRED', { offloadImages: 1 })
       return { type: 'file' as const, mediaType: image.mediaType, data: { type: 'data' as const, data: image.data } }
     }
+    // Chat Completions accepts images in user messages. Its SDK JSON-stringifies
+    // file parts inside tool results, which would tokenize the image bytes as text.
+    // Keep parallel call/results contiguous before attaching their images.
+    let toolImages: Extract<LanguageModelV4Prompt[number], { role: 'user' }>['content'] = []
+    const flushToolImages = () => {
+      if (!toolImages.length) return
+      prompt.push({ role: 'user', content: toolImages })
+      toolImages = []
+    }
     for (const message of projection.messages) {
+      if (message.role !== 'tool') flushToolImages()
       if (message.role === 'system') { prompt.push({ role: 'system', content: message.content.filter(block => block.type === 'text').map(block => block.text).join('\n') }); continue }
       if (message.role === 'developer') {
         const text = message.content.filter(block => block.type === 'text').map(block => block.text).join('\n')
@@ -100,7 +110,13 @@ export async function encodePrompt(options: GenerateOptions, model: OpenCodeMode
         for (const block of message.content) {
           if (block.type === 'text') parts.push({ type: 'text' as const, text: block.text })
           else if (block.type === 'file') parts.push({ type: 'text' as const, text: fileHandleText(block.attachment, attachments?.()?.fileHostPath(block.attachment)) })
-          else if (block.type === 'image') parts.push(await imagePart(block))
+          else if (block.type === 'image') {
+            const part = await imagePart(block)
+            if (model.protocol === 'chat' && !message.isError && part.type === 'file') {
+              toolImages.push({ type: 'text', text: `Image from tool result ${JSON.stringify(message.toolCallId)}:` }, part)
+              parts.push({ type: 'text' as const, text: '[attached image]' })
+            } else parts.push(part)
+          }
         }
         prompt.push({ role: 'tool', content: [{ type: 'tool-result', toolCallId: callIds.get(message.toolCallId) ?? message.toolCallId, toolName,
           output: message.isError ? { type: 'error-text', value: parts.map(part => part.type === 'text' ? part.text : '[image]').join('\n') } : { type: 'content', value: parts } }] }); continue
@@ -141,5 +157,6 @@ export async function encodePrompt(options: GenerateOptions, model: OpenCodeMode
       }
       if (content.length || !replay.foreign) prompt.push({ role: message.role, content } as LanguageModelV4Prompt[number])
     }
+    flushToolImages()
     return prompt
 }

@@ -2,6 +2,8 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import type { GenerateOptions } from '@deepseek-ai/dsh-llm'
 import { encodePrompt } from '../../../src/dsh/models/vendor/opencode-codec.js'
+import { createTransport } from '../../../src/dsh/models/vendor/opencode-transport.js'
+import type { AttachmentStore } from '@deepseek-ai/dsh-attachment'
 import type { OpenCodeModel } from '../../../src/dsh/models/vendor/opencode-catalog.js'
 
 const provider = 'opencode'
@@ -23,6 +25,33 @@ function options(messages: any[]): GenerateOptions {
   return { provider, model: modelId, messages } as GenerateOptions
 }
 function failure() { return (error: any) => error?.code === 'INVALID_REPLAY_STATE' }
+
+test('OpenCode chat sends tool images as vision input after all parallel tool results on replay', async () => {
+  const model: OpenCodeModel = { ...chatModel, inputModalities: ['text', 'image'] }
+  const image = { type: 'image', attachment: { width: 2, height: 2, mediaType: 'image/jpeg' } }
+  const calls = ['chart', 'notes'].map(id => ({ type: 'tool-call', id, name: 'read', arguments: '{}' }))
+  const history = [assistant(calls), { ...toolResult('chart', 'Chart A', false),
+    content: [{ type: 'text', text: 'Chart A' }, image] }, toolResult('notes', 'notes', false),
+    { role: 'user', content: [{ type: 'text', text: 'continue' }] }]
+  const data = Uint8Array.from([255, 216, 255, 217])
+  const store = { readImageRequest: async () => ({ mediaType: 'image/jpeg', data, bytes: data.length }) } as unknown as AttachmentStore
+  const request = options(history)
+  const prompt = await encodePrompt(request, model, () => store)
+  const transport = createTransport(model, request, 'fixture', {}, prompt, async (_url, init) => {
+    const { messages } = JSON.parse(String(init?.body))
+    assert.deepEqual(messages.map((message: { role: string }) => message.role), ['assistant', 'tool', 'tool', 'user', 'user'])
+    assert.equal(messages[1].tool_call_id, 'chart')
+    assert.match(messages[1].content, /Chart A/u)
+    assert.ok(messages[1].content.length < 100)
+    assert.equal(messages[2].tool_call_id, 'notes')
+    const images = messages[3].content.filter((part: { type: string }) => part.type === 'image_url')
+    assert.deepEqual(images, [{ type: 'image_url', image_url: { url: 'data:image/jpeg;base64,/9j/2Q==' } }])
+    assert.equal(messages[4].content, 'continue')
+    return Response.json({ choices: [{ message: { role: 'assistant', content: 'done' }, finish_reason: 'stop' }] })
+  })
+  const result = await transport.doGenerate({ prompt })
+  assert.ok(result.content.some(part => part.type === 'text' && part.text === 'done'))
+})
 
 test('a malformed OpenCode chat call with its unique error result becomes bounded retry feedback without mutating history', async () => {
   const argumentsText = '{"action":"propose","api_key":"SECRET_ARGUMENT"}}'
