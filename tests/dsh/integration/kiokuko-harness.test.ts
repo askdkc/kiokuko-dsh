@@ -12,7 +12,7 @@ import Tools from '@deepseek-ai/dsh-tools'
 import * as NativeExecutor from '@deepseek-ai/dsh-tool-registry-native'
 import * as Harness from '../../../src/dsh/harness/index.js'
 import Llm, { LlmAdapter, LlmError, createUserMessage, isAgentLoopRequest } from '@deepseek-ai/dsh-llm'
-import { KiokukoAgentFactory } from '../../../src/dsh/harness/factory.js'
+import { KiokukoAgentFactory, type KiokukoHarnessAgent } from '../../../src/dsh/harness/factory.js'
 import {currentTaskAuthority,withTaskAuthority} from '../../../src/dsh/task-authority-context.js'
 
 function deferred() { let resolve!:()=>void;const promise=new Promise<void>(done=>{resolve=done});return{promise,resolve} }
@@ -626,6 +626,30 @@ test('runtime context is delivered once across unchanged tool steps and turns', 
   } finally { await handle?.dispose(); await f.close() }
 })
 
+test('retained context lookup only reads appended surface nodes between replacements', async t => {
+  const f = await fixture(true)
+  const handle = await f.ctx.agents.create({ sessionId: SessionId('runtime-context-cursor') })
+  try {
+    const agent = handle.agent as KiokukoHarnessAgent
+    const session = agent.session
+    const append = (source: { kind: 'user' } | { kind: 'runtime-context' }) => session.append('user/message',
+      createUserMessage({ content: [{ type: 'text', text: source.kind }], source }), { surfaceOp: 'append' })
+    append({ kind: 'user' })
+    const lookup = () => agent['retainedRuntimeContextEvent']()?.seq
+    assert.equal(lookup(), undefined)
+    const reads = t.mock.method(session, 'eventAt')
+    assert.equal(lookup(), undefined)
+    assert.equal(reads.mock.callCount(), 0)
+    const snapshot = append({ kind: 'runtime-context' })
+    append({ kind: 'user' })
+    assert.equal(lookup(), snapshot.seq)
+    assert.equal(reads.mock.callCount(), 2)
+    append({ kind: 'user' })
+    assert.equal(lookup(), snapshot.seq)
+    assert.equal(reads.mock.callCount(), 3)
+  } finally { await handle.dispose(); await f.close() }
+})
+
 test('runtime context changes, clears once, and is restored after compaction and resume', async () => {
   const f = await fixture(true)
   let handle: any, mode = 'read-only'
@@ -1056,6 +1080,88 @@ test('retains a default leaving exactly 25% input and honors explicit output lim
   } finally { await f.close() }
 })
 
+for (const [contextWindow, defaultMaxTokens, threshold] of [[108000, 8192, 86400], [32768, 4096, 26214], [32768, 12000, 19458]] as const) {
+  test(`native auto compaction uses the ${contextWindow}/${defaultMaxTokens} route budget`, async () => {
+    const f = await fixture(true, undefined, true, { context: { contextWindow }, defaultMaxTokens })
+    const { default: TokenMeter } = await import('@deepseek-ai/dsh-token-meter')
+    const compactionPackage = '@deepseek-ai/dsh-compaction-basic'
+    const { default: BasicCompaction } = await import(compactionPackage)
+    try {
+      await f.ctx.plugin(TokenMeter)
+      await f.ctx.plugin(BasicCompaction)
+      const { agent } = await f.ctx.agents.create({ sessionId: SessionId('auto-compact') })
+      const send = async (text: string) => {
+        agent.followup(stopRaceMessage(text))
+        await agent.whenIdle()
+      }
+      await send('a'.repeat((threshold - 100) * 2))
+      await send('b'.repeat((threshold - 100) * 2))
+      assert.ok(f.ctx.tokenMeter.measure(agent.session).totalTokens < threshold)
+      await send('b'.repeat(512))
+      assert.equal(f.requests.length, 3)
+      assert.ok(f.ctx.tokenMeter.measure(agent.session).totalTokens >= threshold)
+      await send('Continue after compaction.')
+      const requests = f.requests as { purpose?: string; maxTokens: number }[]
+      assert.equal(requests.length, 5)
+      assert.equal(requests[3]?.purpose, 'compaction')
+      assert.equal(requests[3]?.maxTokens, Math.min(8192, Math.floor(contextWindow / 10), defaultMaxTokens))
+      assert.match(JSON.stringify(agent.session.deriveMessages().at(-2)), /Continue after compaction/)
+    } finally { await f.close() }
+  })
+}
+
+for (const config of [{ auto: false }, { headroomTokens: 2048, maxTokens: 1024 }]) {
+  test(`auto compaction respects preset settings ${JSON.stringify(config)}`, async () => {
+    const f = await fixture(true)
+    const { default: TokenMeter } = await import('@deepseek-ai/dsh-token-meter')
+    const compactionPackage = '@deepseek-ai/dsh-compaction-basic'
+    const { default: BasicCompaction } = await import(compactionPackage)
+    try {
+      await f.ctx.plugin(TokenMeter)
+      await f.ctx.plugin(BasicCompaction, config)
+      const { agent } = await f.ctx.agents.create({ sessionId: SessionId('preset-budget') })
+      agent.followup(stopRaceMessage('Keep the preset settings.'))
+      await agent.whenIdle()
+      assert.equal(f.requests.length, 1)
+      assert.deepEqual(f.ctx.get('compaction', false).config.modelPolicies, [])
+    } finally { await f.close() }
+  })
+}
+
+test('a switch prices the destination while preserving the source summary policy', async () => {
+  const f = await fixture(true, undefined, true, { context: { contextWindow: 108000 }, defaultMaxTokens: 8192 })
+  const { default: TokenMeter } = await import('@deepseek-ai/dsh-token-meter')
+  const compactionPackage = '@deepseek-ai/dsh-compaction-basic'
+  const { default: BasicCompaction } = await import(compactionPackage)
+  try {
+    await f.ctx.plugin(TokenMeter)
+    const source = { provider: 'harness-fixture', model: 'contract-model', headroomTokens: 4096, maxTokens: 1234 }
+    await f.ctx.plugin(BasicCompaction, { modelPolicies: [source] })
+    f.ctx.llm.registerAdapter(['small'], new class extends LlmAdapter {
+      override async resolveModel(provider: string, model: string) {
+        return { provider, id: model, name: model, context: { contextWindow: 32768 }, defaultMaxTokens: 2048 }
+      }
+      async *stream() {
+        yield { type: 'finish' as const, reason: { kind: 'stop' as const } }
+      }
+    }())
+    const { agent } = await f.ctx.agents.create({ sessionId: SessionId('auto-switch') })
+    for (const text of ['a', 'b']) {
+      agent.followup(stopRaceMessage(text.repeat(55000)))
+      await agent.whenIdle()
+    }
+    agent.model.select({ provider: 'small', model: 'contract-model' })
+    agent.followup(stopRaceMessage('Continue on the smaller model.'))
+    await agent.whenIdle()
+    assert.equal(agent.session.requestHeader()?.config.provider, 'small')
+    assert.equal((f.requests[2] as any)?.purpose, 'compaction')
+    assert.equal((f.requests[2] as any)?.maxTokens, source.maxTokens)
+    assert.deepEqual(f.ctx.get('compaction', false).config.modelPolicies, [
+      source, { provider: 'small', model: 'contract-model', headroomTokens: 1310, maxTokens: 2048 },
+    ])
+  } finally { await f.close() }
+})
+
 for (const defaultMaxTokens of [96_001, 128_000]) for (const resume of [false, true]) test(`output default ${defaultMaxTokens} permits automatic pressure compaction (legacy history: ${resume})`, async () => {
   const f = await fixture(true)
   const { default: TokenMeter } = await import('@deepseek-ai/dsh-token-meter')
@@ -1079,7 +1185,7 @@ for (const defaultMaxTokens of [96_001, 128_000]) for (const resume of [false, t
     const options = { sessionId: SessionId('full-window-default'), agentOptions: { provider: 'ink2mini', model: 'qwen4-35b' } }
     let handle = await f.ctx.agents.create(options)
     for (const section of ['First source. ', 'Second source. ']) {
-      handle.agent.followup(stopRaceMessage(section.repeat(5500)))
+      handle.agent.followup(stopRaceMessage(section.repeat(12900)))
       await handle.agent.whenIdle()
     }
     if (resume) {

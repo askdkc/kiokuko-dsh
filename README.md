@@ -266,7 +266,9 @@ are optional; `memoryReuse.mode: off` disables this additional selection.
 
 ### Semantic compaction
 
-In `~/.dsh/profiles/web/cordis.patch.yml`, add this policy under the active Web preset’s `compaction-basic` → `config`, keeping any existing `modelPolicies` entries. Replace the example IDs with the provider and model IDs registered in DSH.
+With DSH automatic compaction enabled, Kiokuko checks history before each step. By default, compaction starts at 80% of the context window or earlier if the reserved output and safety margin require it. The margin is 4% of the window up to 4,096 tokens. Summaries use at most 10% of the window, 8,192 tokens, or the model’s declared output default, whichever is smallest. A 108,000-token window with 8,192 tokens reserved for output triggers at 86,400 tokens.
+
+To override these defaults, add a provider and model entry under the active preset’s `compaction-basic` configuration in `~/.dsh/profiles/web/cordis.patch.yml`. Existing entries take precedence.
 
 ```yaml
 modelPolicies:

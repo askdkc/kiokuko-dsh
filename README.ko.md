@@ -242,7 +242,9 @@ LAYA_MODEL="$HOME/.local/share/laya-coreml/multilingual" start-laya
 
 ### 의미 기반 압축
 
-`~/.dsh/profiles/web/cordis.patch.yml`에서 사용 중인 Web 프리셋의 `compaction-basic` → `config`에 다음 정책을 추가하세요. 기존 `modelPolicies` 목록이 있으면 끝에 항목을 추가하고 공급자와 모델 ID는 DSH에 등록한 값으로 바꾸세요.
+DSH 자동 압축이 켜져 있으면 각 단계 전에 대화 기록의 토큰 수를 추정합니다. 기본 압축 시점은 컨텍스트 길이의 80%이며, 출력 예약량과 여유 공간을 확보해야 하면 더 일찍 압축합니다. 여유 공간은 컨텍스트 길이의 4%(최대 4,096토큰)입니다. 요약 출력 한도는 컨텍스트 길이의 10%, 8,192토큰, 모델의 기본 출력 한도 중 가장 작은 값입니다. 컨텍스트가 108,000토큰이고 출력 예약량이 8,192토큰이면 86,400토큰에서 압축합니다.
+
+직접 설정하려면 `~/.dsh/profiles/web/cordis.patch.yml`에서 사용 중인 프리셋의 `compaction-basic` → `config`에 다음과 같이 등록하세요. 공급자와 모델 ID가 일치하는 기존 설정이 우선합니다.
 
 ```yaml
 modelPolicies:

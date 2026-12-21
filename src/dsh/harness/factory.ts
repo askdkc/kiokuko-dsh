@@ -1,3 +1,4 @@
+import { automaticCompactor, configureAutoCompaction } from './auto-compaction.js'
 import { captureToolStep, toolRegistrationChange, usesToolBatches } from '../tool-registry.js'
 import { LISP_TOOLS } from '../lisp/contracts.js'
 import { clearCompletedGoal, discardRejectedGoalRounds } from './goal-lifecycle.js'
@@ -140,6 +141,11 @@ export class KiokukoHarnessAgent implements Agent {
   private claimedInputs:readonly UserMessage[]=[]
   private checkRestoredHeader: boolean
   private headerSeen=false
+  private runtimeContextCache?: {
+    generation: number
+    length: number
+    event: SessionEvent<'user/message'> | undefined
+  }
   private runtimeContextSeen=false
   private systemSeq:SessionSeq|undefined;private systemText:string|undefined
   private attemptedProvider:string|undefined;private retryPolicy:import('@deepseek-ai/dsh-llm').ResolvedRetryPolicy|undefined
@@ -155,11 +161,24 @@ export class KiokukoHarnessAgent implements Agent {
   }
   /** Only the retained native surface proves that a snapshot was delivered. */
   private retainedRuntimeContextEvent() {
-    const nodes=this.session.surface.nodes
-    for(let index=nodes.length-1;index>=0;index--) {
-      const event=this.session.eventAt(nodes[index]!)
-      if(event?.type==='user/message'&&event.data.source.kind==='runtime-context')return event
+    const { nodes, replaceGeneration } = this.session.surface
+    // Replacements can change any earlier position, even at the same length.
+    const cached = this.runtimeContextCache
+    const previous = cached && cached.generation === replaceGeneration ? cached : undefined
+    if (previous?.length === nodes.length) return previous.event
+
+    let retained = previous?.event
+    for (let index = nodes.length - 1; index >= (previous?.length ?? 0); index--) {
+      const event = this.session.eventAt(nodes[index]!)
+      if (event?.type === 'user/message' && event.data.source.kind === 'runtime-context') {
+        retained = event
+        break
+      }
     }
+    if (typeof replaceGeneration === 'number') {
+      this.runtimeContextCache = { generation: replaceGeneration, length: nodes.length, event: retained }
+    }
+    return retained
   }
   private retainedRuntimeContext():UserMessage|undefined { return this.retainedRuntimeContextEvent()?.data }
   private projectRuntimeContext(sections:readonly ContextSnapshotSection[]):UserMessage|undefined {
@@ -270,10 +289,8 @@ export class KiokukoHarnessAgent implements Agent {
             const internal=await this.lifecycle.preStep(payload,async()=>({kind:'enter',messages}))
             decision=internal
             if(internal.kind==='enter') {
-              if (this.checkRestoredHeader) {
-                await this.restoreCompactionBudget(modelSelection, signal)
-                this.checkRestoredHeader = false
-              }
+              if (this.headerSeen) await this.prepareCompactionBudget(modelSelection, signal)
+              this.checkRestoredHeader = false
               const stepPayload={...payload,messages:internal.messages,modelSelection}
               decision=await this.dispatch.waterfall('agent/pre-step',stepPayload,async()=>internal)
               if(decision.kind==='reject'&&!handled&&!signal.aborted) {
@@ -353,12 +370,25 @@ export class KiokukoHarnessAgent implements Agent {
     } while(!this.disposed&&(this.wake||this.inbox.nextTurn.length>0))
   }
   /** Native pre-step pressure reads the last durable header before new input is claimed. */
-  private async restoreCompactionBudget(selection: Readonly<ModelSelection>, signal: AbortSignal) {
+  private async prepareCompactionBudget(selection: Readonly<ModelSelection>, signal: AbortSignal) {
     const header = this.session.requestHeader()
-    if (!header?.adapterDefaults?.maxTokens || !sameSelection(selection, header.config)) return
+    if (!header) return
+    const switched = selection.provider !== header.config.provider || selection.model !== header.config.model
+    if (!switched && !this.checkRestoredHeader) return
+    const engine = automaticCompactor(this)
+    const restore = header.adapterDefaults?.maxTokens && !switched
+    if (!restore && !engine) return
+    // A switch prices the destination but the previous model summarizes the history.
+    if (engine && switched && this.checkRestoredHeader) {
+      const previous = await this.ctx.llm.resolveModelInfo(header.config.provider, header.config.model, signal).catch(() => undefined)
+      signal.throwIfAborted()
+      if (previous) configureAutoCompaction(engine, previous)
+    }
     // An unavailable historical model should still go through normal request routing.
     const model = await this.ctx.llm.resolveModelInfo(selection.provider, selection.model, signal).catch(() => undefined)
     signal.throwIfAborted()
+    if (model) configureAutoCompaction(engine, model)
+    if (!restore) return
     const maxTokens = boundedOutputDefault(header.config.maxTokens, model?.context?.contextWindow)
     if (maxTokens !== undefined && this.session.requestHeader() === header) {
       this.session.append('request/header', { reason: 'change', header: { ...header, config: { ...header.config, maxTokens } } })
@@ -400,6 +430,7 @@ export class KiokukoHarnessAgent implements Agent {
     this.attemptedProvider=config.provider;this.retryPolicy=undefined
     let boundedDefault = false
     const prepared=await this.ctx.llm.prepareCall(config,signal,(controls,model)=>{
+      configureAutoCompaction(automaticCompactor(this), model)
       if (controls.maxTokens !== undefined) return controls
       const maxTokens = boundedOutputDefault(model.defaultMaxTokens, model.context?.contextWindow)
       if (maxTokens === undefined) return controls

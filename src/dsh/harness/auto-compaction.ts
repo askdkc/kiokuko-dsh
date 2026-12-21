@@ -1,0 +1,52 @@
+import type { Context } from '@deepseek-ai/cordis'
+
+type Model = { provider: string; id: string; context?: { contextWindow: number }; defaultMaxTokens?: number }
+type Budget = { headroomTokens: number; maxTokens: number }
+type Policy = { provider: string; model: string } & Partial<Budget>
+type NativeEngine = {
+  ctx?: { fiber?: { config?: Partial<Budget> } }
+  config: Budget & {
+    modelPolicies: readonly Policy[]
+    summarizationProvider?: string
+    summarizationModel?: string
+  }
+}
+
+const generated = new WeakSet<Policy>()
+
+/** The native engine owns pressure, pruning, summary generation and overflow recovery. */
+export function automaticCompactor(agent: { ctx: Context }): NativeEngine | undefined {
+  const { ctx } = agent
+  const service = ctx.get('agentPresets', false)?.serviceFor?.(agent, 'compaction') ?? ctx.get('compaction', false)
+  // A Cordis service proxy exposes the caller's context instead of the plugin's config.
+  const engine = service?.[Symbol.for('cordis.original')] ?? service
+  const config = engine?.config
+  if (!config?.auto || !Array.isArray(config.modelPolicies) || typeof engine.compactIfNeeded !== 'function'
+    || !Object.getOwnPropertyDescriptor(engine, 'config')?.writable) return
+  return engine
+}
+
+export function configureAutoCompaction(engine: NativeEngine | undefined, model: Model) {
+  const window = model.context?.contextWindow
+  if (!engine || !window || !Number.isSafeInteger(window)) return
+  const config = engine.config
+  const explicit = engine.ctx?.fiber?.config
+  const policies = config.modelPolicies
+  const existing = policies.find(row => row.provider === model.provider && row.model === model.id)
+  if (existing && !generated.has(existing)) return
+
+  // Leave explicit budgets and a separately routed summarizer under the preset's control.
+  const headroomTokens = explicit?.headroomTokens ?? Math.min(4096, Math.floor(window * 0.04))
+  const maxTokens = explicit?.maxTokens ?? explicit?.headroomTokens ?? (
+    config.summarizationProvider || config.summarizationModel ? config.maxTokens
+      : Math.max(1, Math.min(8192, Math.floor(window / 10), model.defaultMaxTokens ?? Infinity))
+  )
+  if ((existing ?? config).headroomTokens === headroomTokens && (existing ?? config).maxTokens === maxTokens) return
+
+  // DSH freezes resolved config. Publish an immutable snapshot per preset, preserving
+  // other agents' routes and any in-flight readers of the previous snapshot.
+  const row = Object.freeze({ provider: model.provider, model: model.id, headroomTokens, maxTokens })
+  generated.add(row)
+  const modelPolicies = Object.freeze([...policies.filter(policy => policy !== existing), row])
+  engine.config = Object.freeze({ ...config, modelPolicies })
+}

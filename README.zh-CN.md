@@ -241,7 +241,9 @@ LAYA_MODEL="$HOME/.local/share/laya-coreml/multilingual" start-laya
 
 ### 语义压缩
 
-在 `~/.dsh/profiles/web/cordis.patch.yml` 中，找到当前 Web 预设下的 `compaction-basic` → `config`，添加以下本地模型策略。如果已有 `modelPolicies` 列表，请在末尾追加一项，并将示例 ID 换成 DSH 中注册的提供商和模型 ID。
+启用 DSH 自动压缩后，每一步开始前都会估算历史记录的 token 数。默认在达到上下文长度的 80% 时压缩。如果需要为输出和安全余量预留更多空间，就会提前压缩。安全余量为上下文长度的 4%，最多 4,096 个 token。摘要输出上限取上下文长度的 10%、8,192 个 token 和模型默认输出上限中的最小值。例如，上下文长度为 108,000、预留输出为 8,192 时，达到 86,400 个 token 即触发压缩。
+
+如需手动调整，可在 `~/.dsh/profiles/web/cordis.patch.yml` 当前预设的 `compaction-basic` → `config` 中添加以下配置。与提供商和模型 ID 匹配的已有配置优先。
 
 ```yaml
 modelPolicies:
