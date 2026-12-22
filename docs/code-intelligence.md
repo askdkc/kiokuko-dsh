@@ -36,8 +36,7 @@ server availability and parser capabilities. To inspect parsers alone, use
 | `lsp_extra` | `snapshot`, `structure`, `semantic` | Zero-based UTF-16 with half-open ranges |
 
 The bundled servers cover TypeScript/JavaScript including TSX and JSX, Svelte,
-HTML, CSS/PCSS and Tailwind. For PHP and Blade language services, put
-`phpantom_lsp` on PATH or configure the `lsp-webstack-provider` row.
+HTML, CSS/PCSS and Tailwind. Installation also sets up [PHP and Blade](#php-and-blade).
 The default missing-server policy is `warn`. Other servers remain available.
 Unsupported documents such as Markdown return a `skipped` diagnostic. A skip,
 omission or timeout leaves some or all of the document unverified.
@@ -67,6 +66,22 @@ Svelte script regions reuse the JavaScript and TypeScript grammars. PHP
 structural queries work without PHPantom. Blade templates and Markdown have
 no structural parser. Common Lisp parsing never evaluates source.
 
+## PHP and Blade
+
+The full package's install script downloads [PHPantom 1.1.0](https://github.com/PHPantom-dev/phpantom_lsp/releases/tag/1.1.0)
+for macOS, Linux (glibc) and Windows on arm64 and x64. It verifies the archive
+and executable against pinned SHA-256 hashes and checks `--version`. The executable
+stays under `.phpantom/` in the package. No profile patch or global installation
+is needed. The provider uses the absolute path even though status reports
+`source: path`.
+
+If scripts are blocked, installation is offline or the binary cannot run,
+the provider looks for `phpantom_lsp` on PATH. Other servers and PHP syntax
+queries still work. To retry, run `npm run phpantom:install` in the installed
+`kiokuko-dsh` directory with GitHub access and system `tar`, then restart DSH.
+To use a different executable, set `servers.phpantom.command` to its absolute
+path. A custom `servers.phpantom.env.PATH` or `enabled: false` is also respected.
+
 ## Configuration and Lisp
 
 Override the existing `lsp-webstack-provider`, `tool-lsp` or `tool-lsp-extra`
@@ -87,7 +102,8 @@ budgets](lisp.md#read-only-code-intelligence).
 With the current DSH fixture staged, build Kiokuko and run
 `node scripts/run-tests.mjs tests/dsh/integration/bundled-lsp.test.ts`
 with `KIOKUKO_REQUIRE_DSH_NATIVE=1`. This checks the upstream patch and
-runs native requests. The native pack check repeats it against the installed
+runs native requests. Set `KIOKUKO_REQUIRE_PHPANTOM=1` on a supported host to
+require PHP definition lookup even when PHPantom detection fails. The native pack check repeats it against the installed
 tarball. The [code-intelligence workflow](../.github/workflows/code-intelligence.yml)
 retains the historical provider as a source regression fixture. Its packed
 profile selects Kiokuko alone. Linux checks cover development mode.

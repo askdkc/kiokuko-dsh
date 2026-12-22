@@ -1,0 +1,35 @@
+{
+  "version": "1.1.0",
+  "targets": {
+    "darwin-arm64": {
+      "archive": "phpantom_lsp-aarch64-apple-darwin.tar.gz",
+      "sha256": "7ce64bbb0aea4e421cbc055f1b5b0cde36eaeb0ccb14da235f136447d29c6b70",
+      "binarySha256": "f764a7202ef669486d60f882fe30f95aee9227b0349b389d8cf328efef67ddfd"
+    },
+    "win32-arm64": {
+      "archive": "phpantom_lsp-aarch64-pc-windows-msvc.zip",
+      "sha256": "d6c1b8fedca8cb01f8128f863ed5eed2abd2b8b6f00c537ab518ef74c59ace73",
+      "binarySha256": "99dd579841d053c4bd71f185fe76b5817c053cb265338f69c6d79df5b219b7c5"
+    },
+    "linux-arm64": {
+      "archive": "phpantom_lsp-aarch64-unknown-linux-gnu.tar.gz",
+      "sha256": "888633fd40b9af4709338af7cc76a34e9096f4259812cd24911109af1d068c5f",
+      "binarySha256": "ee2835dcf064e650a18286b8a6aa05ab4e5725d3afe5354f467842e23121a95c"
+    },
+    "darwin-x64": {
+      "archive": "phpantom_lsp-x86_64-apple-darwin.tar.gz",
+      "sha256": "6f66e490f41b2d013b3aba0abe60d5909af1a83f10417dc253a0dfbaebab7866",
+      "binarySha256": "bb923af07443a81e4960ec09c4b5676c4683cdafcef596070a829b279002183c"
+    },
+    "win32-x64": {
+      "archive": "phpantom_lsp-x86_64-pc-windows-msvc.zip",
+      "sha256": "9b5b93400171881517a36dc34ac330db733399a6faaec7e88eec18d3189d11bd",
+      "binarySha256": "27f917285c40c7763f709c0cb321b741a397209ddf01c345e47142bd94c01f4e"
+    },
+    "linux-x64": {
+      "archive": "phpantom_lsp-x86_64-unknown-linux-gnu.tar.gz",
+      "sha256": "f374e72ebd51d5e991bb0e7e395ec3a49b3dc75f101e69e4743f908515e9d7e7",
+      "binarySha256": "9648c635cd5c9e87e19ee021c32af6aa80b5e258f0d6328c52c67b4e5eaa317f"
+    }
+  }
+}

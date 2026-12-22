@@ -26,6 +26,8 @@
     "docs/",
     "scripts/prepare-build.mjs",
     "scripts/install-lisp.mjs",
+    "scripts/install-phpantom.mjs",
+    "scripts/lsp-doctor.mjs",
     "scripts/backfill-akinator-memory.mjs",
     "scripts/setup-dsh.mjs",
     "scripts/repair-session-log.mjs",
@@ -139,6 +141,7 @@
         "Legacy history compatibility under DSH's native write lease: exact rejected v3 file or validated new v3 generation from retained v0, identical .bak, disposable validation artifacts, and automatic deletion of confirmed identity-mismatched native logs",
         "Opt-in Lisp scratch, input snapshots, verified compiled bundle cache, durable operation journal, and approved file changes with host backups",
         "Installation-built standalone Lisp executable under the package lisp/.native directory",
+        "Verified PHPantom executable under the full package's .phpantom directory",
         "Project files through owned native tools; private execution outbox beside the configured Kiokuko database"
       ],
       "commands": [
@@ -147,9 +150,10 @@
         "Owned bash/zsh, PATH commands, builds/tests and Lisp with the normal user environment; explicit protected Lisp compatibility mode remains available",
         "Bundled Rust guardrail check/validate and the host-owned Node test runner for explicitly enrolled bounded TDD units; no download, Cargo, SBCL or PATH engine fallback",
         "Bundled finite-domain micro judge for resolved request candidates through bounded stdin/stdout with deadlines; no automatic compiler, download or PATH fallback",
-        "On-demand local language servers for TypeScript/JavaScript, Svelte, HTML, CSS and Tailwind, plus phpantom_lsp on PATH for PHP/Blade"
+        "On-demand local language servers for TypeScript/JavaScript, Svelte, HTML, CSS, Tailwind and PHP/Blade (package-local PHPantom with PATH fallback)"
       ],
       "externalServices": [
+        "GitHub Releases for the pinned PHPantom archive during full package installation",
         "GitHub or skills.sh for optional Skill discovery and source retrieval",
         "User-configured embedding endpoint when remote embeddings are enabled",
         "DSH-configured model providers for explicitly started Deep planning and its budgeted memory extraction",
@@ -178,6 +182,7 @@
         "Enabled source-candidate assessment distinguishes unavailable and incomplete checks from proof; the micro judge is native-verified on Apple Silicon macOS only, unsupported platforms report unavailable, and explicit typed-decision OFF records no assessment"
       ],
       "lifecycleEvidence": [
+        "postinstall verifies PHPantom archive and executable SHA-256 hashes, extracts with system tar and runs --version on supported hosts",
         "prepare builds by default; selected CI installs defer to the verifier clean build",
         "postinstall builds and verifies a standalone Lisp executable using local SBCL; runtime use needs no external SBCL; missing build prerequisites leave Lisp unbuilt with a diagnostic",
         "Git installs use repository-scoped pnpm allowBuilds approval on a supporting pnpm version; source revision pinning is optional and separate",
@@ -211,7 +216,8 @@
     "pack:check": "node scripts/pack-check.mjs",
     "prepublishOnly": "node scripts/prepublish.mjs",
     "prepare": "node scripts/prepare-build.mjs",
-    "postinstall": "node scripts/install-lisp.mjs --optional",
+    "postinstall": "node scripts/install-phpantom.mjs --optional && node scripts/install-lisp.mjs --optional",
+    "phpantom:install": "node scripts/install-phpantom.mjs",
     "lisp:build": "node scripts/install-lisp.mjs",
     "test:agenticreplay:package": "npm run build && node scripts/verify-agenticreplay-consumer.mjs && node scripts/verify-agenticreplay-consumer.mjs --pnpm",
     "test:memory-review": "node scripts/run-tests.mjs tests/dsh/unit/memory-review tests/dsh/integration/memory-review",
@@ -276,7 +282,7 @@
     "test:verification": "node --test scripts/verification-contract.test.mjs",
     "verify:guardrail": "node scripts/guardrail-artifacts.mjs --verify-bundled",
     "check:guardrail": "node scripts/guardrail-artifacts.mjs --check-host",
-    "lsp:doctor": "dsh-lsp-webstack"
+    "lsp:doctor": "node scripts/lsp-doctor.mjs"
   },
   "dependencies": {
     "@askdkc/dsh-lsp-server": "0.1.22",

@@ -145,6 +145,8 @@ const requiredFiles = [
   'lisp/check-compiled.lisp',
   'lisp/save-executable.lisp',
   'scripts/install-lisp.mjs',
+  'scripts/install-phpantom.mjs',
+  'scripts/lsp-doctor.mjs',
   'dist/dsh/lisp/installed-runtime.js',
   'lisp/runtime-identity.lisp',
   'lisp/kioku-runtime.asd',
@@ -171,6 +173,8 @@ const requiredFiles = [
   'dsh/cordis.patch.yml',
   'dsh/lsp/lsp.js',
   'dsh/lsp/provider.js',
+  'dsh/lsp/phpantom.js',
+  'dsh/lsp/phpantom.json',
   'dsh/lsp/tool-lsp.js',
   'dsh/lsp/extra-tool.js',
   'dist/dsh/models/index.js',
@@ -196,6 +200,7 @@ const requiredFiles = [
 ]
 const requiredDirectories = ['dist/', 'migrations/', 'skills/', 'docs/']
 const forbiddenPrefixes = [
+  '.phpantom/',
   'lisp/.native/',
   'lisp/.native-build-',
   'guardrail/x86_64-apple-darwin/',

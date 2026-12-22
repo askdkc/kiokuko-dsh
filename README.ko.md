@@ -260,7 +260,7 @@ Laya 압축의 별도 기본값은 `typedDecisions.laya-coreml.compaction.mode: 
 
 ## 내장 코드 분석
 
-기본 패키지는 `lsp`로 코드 탐색을, `lsp_extra`로 진단, 자동 완성 및 Tree-sitter 문법 23종을 이용한 구조 분석을 지원합니다. Lisp에서는 `kioku.code`도 사용할 수 있습니다. 업데이트 전에 같은 프로필에서 별도 설치한 `@askdkc/dsh-lsp-server`를 제거하세요. PHP/Blade 언어 서버를 사용하려면 PATH에 `phpantom_lsp`가 있어야 합니다.
+기본 패키지는 `lsp`로 코드 탐색을, `lsp_extra`로 진단, 자동 완성 및 Tree-sitter 문법 23종을 이용한 구조 분석을 지원합니다. Lisp에서는 `kioku.code`도 사용할 수 있습니다. 업데이트 전에 같은 프로필에서 별도 설치한 `@askdkc/dsh-lsp-server`를 제거하세요. 지원되는 환경에서는 설치 시 PHP와 Blade용 PHPantom을 자동으로 다운로드합니다. PATH나 프로필을 변경할 필요가 없습니다.
 
 [설정, 지원 언어 및 제한](docs/code-intelligence.md)을 참고하세요.
 

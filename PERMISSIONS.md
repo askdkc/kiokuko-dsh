@@ -163,18 +163,24 @@ prepare = node scripts/prepare-build.mjs
 ```
 
 It normally runs the invoking package manager's `run build` from the source
-checkout, then builds the standalone Lisp executable. Registry installs use
-`postinstall = node scripts/install-lisp.mjs --optional`. This runs the local
+checkout, then builds the standalone Lisp executable. The full package's
+`postinstall` fetches a pinned [PHPantom release](docs/code-intelligence.md#php-and-blade)
+from GitHub for supported platforms. It verifies the SHA-256 of the archive
+before extraction with system `tar`, verifies the executable and runs `--version`
+before placing it under the package's `.phpantom/` directory. A failed download
+leaves PATH lookup available. Server startup does not download PHPantom.
+
+The Lisp installation step runs the local
 SBCL compiler against bundled, verified source, checks the resulting executable,
 and writes a platform-specific image under the package's `lisp/.native/`.
-Missing SBCL leaves Lisp unbuilt with a diagnostic; no runtime is downloaded.
+Missing SBCL leaves Lisp unbuilt with a diagnostic. No Lisp runtime is downloaded.
 Linux builds and launches also require Bubblewrap. Installed images contain the
 compiler and runtime, so session launches need no external SBCL. Lifecycle scripts
 blocked by the package manager require an explicit `npm run lisp:build`. Only an explicit `CI=true` plus `KIOKUKO_CI_DEFER_PREPARE=1` defers
 this package's duplicate prepare build to the selected verifier's required clean
 build. Dependency lifecycle scripts still run; source/build digests and tested
-archive receipts remain required. It does not modify a DSH
-profile, contact an external service, or edit user configuration. A Git source
+archive receipts remain required. The install script leaves DSH profiles and
+user configuration unchanged. A Git source
 install must pin a full commit and authorize the exact generated archive key
 with pnpm `allowBuilds`; the npm tarball already contains `dist/`.
 

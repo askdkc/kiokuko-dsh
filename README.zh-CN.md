@@ -259,7 +259,7 @@ Laya 压缩另有独立配置，默认值为 `typedDecisions.laya-coreml.compact
 
 ## 内置代码分析
 
-完整版通过 `lsp` 提供代码导航，通过 `lsp_extra` 提供诊断、补全和基于 23 种 Tree-sitter 语法的结构分析。Lisp 也可使用 `kioku.code`。如果同一配置中已单独安装 `@askdkc/dsh-lsp-server`，请在升级前移除独立插件。PHP/Blade 语言服务需要 PATH 中的 `phpantom_lsp`。
+完整版通过 `lsp` 提供代码导航，通过 `lsp_extra` 提供诊断、补全和基于 23 种 Tree-sitter 语法的结构分析。Lisp 也可使用 `kioku.code`。如果同一配置中已单独安装 `@askdkc/dsh-lsp-server`，请在升级前移除独立插件。在支持的平台上，安装时会自动下载用于 PHP 和 Blade 的 PHPantom，无需修改 PATH 或配置文件。
 
 详见[设置、支持的语言和限制](docs/code-intelligence.md)。
 

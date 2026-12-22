@@ -284,6 +284,6 @@ Laya compaction separately defaults to `typedDecisions.laya-coreml.compaction.mo
 
 ## Built-in code intelligence
 
-The full package provides `lsp` for navigation and `lsp_extra` for diagnostics, completion and structural queries with 23 Tree-sitter grammars. Lisp sessions can also use `kioku.code`. Remove the standalone `@askdkc/dsh-lsp-server` bundle from the same profile before upgrading. PHP/Blade language-server requests require `phpantom_lsp` on PATH.
+The full package provides `lsp` for navigation and `lsp_extra` for diagnostics, completion and structural queries with 23 Tree-sitter grammars. Lisp sessions can also use `kioku.code`. Remove the standalone `@askdkc/dsh-lsp-server` bundle from the same profile before upgrading. On supported platforms, installation downloads PHPantom for PHP and Blade automatically. No PATH or profile changes are needed.
 
 See [setup, supported languages and limits](docs/code-intelligence.md).

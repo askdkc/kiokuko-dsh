@@ -35,7 +35,10 @@ test('the full DSH bundle exposes the complete installed LSP patch through Kioku
     const plugin = await load(entry.name)
     const original = await load(expected[index]!.name)
     assert.deepEqual(Object.keys(plugin), Object.keys(original))
-    assert.equal(plugin.default ?? plugin.apply, original.default ?? original.apply)
+    for (const key of Object.keys(original)) {
+      if (entry.id === 'lsp-webstack-provider' && key === 'apply') assert.equal(typeof plugin.apply, 'function')
+      else assert.equal(plugin[key], original[key])
+    }
   }
 })
 
@@ -73,6 +76,17 @@ test('native Kiokuko agent can navigate, diagnose and inspect snapshots without 
     assert.equal(status.codeIntelligence.parsers.length, 24) // 23 grammars plus Svelte script regions
     assert.ok(status.codeIntelligence.parsers.every((parser: { available: boolean }) => parser.available))
     assert.ok(status.servers.some((server: { id: string; available: boolean }) => server.id === 'typescript' && server.available))
+    const php = status.servers.find((server: { id: string }) => server.id === 'phpantom')
+    assert.equal(php.enabled, true)
+    if (process.env.KIOKUKO_REQUIRE_PHPANTOM === '1' || php.available) {
+      assert.equal(php.available, true, 'full install should supply PHPantom')
+      await writeFile(join(workspace, 'example.php'), '<?php\nfunction greetUser(): int { return 1; }\ngreetUser();\n')
+      const result = await call({ operation: 'goToDefinition', file_path: 'example.php', line: 3, character: 3 }, 'lsp')
+      assert.equal(result.locations[0].range.start.line, 1)
+      await writeFile(join(workspace, 'view.blade.php'), '@php\n$title = "Hello";\n@endphp\n{{ $title }}\n')
+      const blade = await call({ operation: 'goToDefinition', file_path: 'view.blade.php', line: 4, character: 6 }, 'lsp')
+      assert.equal(blade.locations[0].range.start.line, 1)
+    }
     assert.equal((await call({ operation: 'diagnostics', file_path: 'notes.md' })).skipped.reason, 'unsupported_file_type')
     const file_path = 'app.ts'
     const { handle } = await call({ operation: 'snapshot', action: 'open', file_path })

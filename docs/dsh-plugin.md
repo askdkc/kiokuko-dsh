@@ -118,7 +118,8 @@ pnpm dsh --profile dsh-cli
 The remaining examples use `web`; substitute `dsh-cli` for that profile. With a globally installed `dsh`, omit `pnpm`.
 
 `--allow-build=kiokuko-dsh` explicitly approves the npm package's install script
-in that profile. The script uses local SBCL to build the standalone Lisp
+in that profile. The script downloads and verifies [PHPantom](code-intelligence.md#php-and-blade)
+on supported platforms and uses local SBCL to build the standalone Lisp
 executable. For a local `.tgz`, use the exact `kiokuko-dsh@file:…` key shown by
 pnpm as the `--allow-build` value. For example, a tarball at
 `<DSH_HOME>/local-packages/kiokuko-dsh.tgz` uses:

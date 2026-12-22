@@ -281,6 +281,6 @@ Layaの圧縮には独立した設定があり、`typedDecisions.laya-coreml.com
 
 ## コード解析
 
-通常版では、`lsp` で定義・参照・実装の検索やホバー表示ができます。`lsp_extra` では診断、補完、23 種の Tree-sitter 文法による構文解析が使えます。Lisp からは `kioku.code` でも利用できます。同じプロファイルに単体版の `@askdkc/dsh-lsp-server` がある場合は、更新前に単体版を削除してください。PHP／Blade の言語サーバーを使うには、PATH 上に `phpantom_lsp` が必要です。
+通常版では、`lsp` で定義・参照・実装の検索やホバー表示ができます。`lsp_extra` では診断、補完、23 種の Tree-sitter 文法による構文解析が使えます。Lisp からは `kioku.code` でも利用できます。同じプロファイルに単体版の `@askdkc/dsh-lsp-server` がある場合は、更新前に単体版を削除してください。対応環境では、通常版のインストール時に PHP／Blade 用の PHPantom を自動で取得します。PATH の設定やプロファイルの編集は不要です。
 
 [設定・対応言語・制限](docs/code-intelligence.md)を参照してください。
