@@ -18,7 +18,7 @@ test('security overrides resolve consistently in both package-manager lockfiles'
   const npm = json('package-lock.json')
   const pnpm = yaml('pnpm-lock.yaml')
   const workspace = yaml('pnpm-workspace.yaml')
-  for (const [name, minimum] of Object.entries({ 'adm-zip': '0.6.1', 'css-what': '8.1.0', sharp: '0.35.5', 'global-agent': '4.1.3', zod: '4.6.6' })) {
+  for (const [name, minimum] of Object.entries({ 'adm-zip': '0.6.1', 'node-html-parser': '9.0.22', sharp: '0.35.5', 'global-agent': '4.1.3', zod: '4.6.6' })) {
     const version = manifest.overrides[name]
     assert.ok(gte(version, minimum), `${name}: the published security fix must not regress`)
     assert.equal(workspace.overrides[name], version)
@@ -34,10 +34,10 @@ test('security overrides resolve consistently in both package-manager lockfiles'
   }
 })
 
-test('both lockfiles exclude affected semver, Svelte and undici releases', () => {
+test('both lockfiles exclude affected selector, semver, Svelte and undici releases', () => {
   const npm = json('package-lock.json')
   const pnpm = yaml('pnpm-lock.yaml')
-  for (const [name, minimum] of Object.entries({ semver: '7.8.6', svelte: '5.55.7', undici: '7.30.1' })) {
+  for (const [name, minimum] of Object.entries({ 'css-what': '8.1.0', domutils: '4.1.2', semver: '7.8.6', svelte: '5.55.7', undici: '7.30.1' })) {
     const npmVersions = Object.entries(npm.packages)
       .filter(([key]) => key.endsWith(`/node_modules/${name}`) || key === `node_modules/${name}`)
       .map(([, entry]) => (entry as { version: string }).version)
@@ -56,11 +56,30 @@ function requireFrom(...dependencies: string[]) {
   return createRequire(from)
 }
 
-test('the Markdown service can select HTML links through the patched selector parser', () => {
-  const markdown = requireFrom('@askdkc/dsh-lsp-server', 'vscode-langservers-extracted', 'vscode-markdown-languageservice')
-  const { parse } = markdown('node-html-parser')
-  const doc = parse('<p><a>skip</a><a href="#target">link</a></p>')
-  assert.equal(doc.querySelector('p > a[href^="#"]')?.text, 'link')
+const markdownPath = ['@askdkc/dsh-lsp-server', 'vscode-langservers-extracted', 'vscode-markdown-languageservice']
+
+test('the Markdown HTML parser preserves link attributes and source positions', () => {
+  const markdown = requireFrom(...markdownPath)
+  const { parse, HTMLElement } = markdown('node-html-parser')
+  const source = '<p><a>skip</a><a href="#target">link</a></p>'
+  const link = parse(source).querySelector('p > a[href^="#"]')
+  assert.ok(link instanceof HTMLElement)
+  assert.equal(link.text, 'link')
+  assert.equal(link.attributes.href, '#target')
+  assert.equal(link.tagName, 'A')
+  assert.equal(source.slice(...link.range), link.outerHTML)
+})
+
+test('the Markdown dependency tree uses patched domutils for overlapping CSS selector roots', () => {
+  const parser = requireFrom(...markdownPath, 'node-html-parser')
+  const selector = requireFrom(...markdownPath, 'node-html-parser', 'css-select')
+  const version = JSON.parse(readFileSync(findPackageJSON('domutils', parser.resolve('css-select'))!, 'utf8')).version
+  assert.ok(gte(version, '4.1.2'), `css-select resolved domutils@${version}`)
+  const { Element } = selector('domhandler')
+  const link = new Element('a', { href: '#target' })
+  const parent = new Element('p', {}, [link])
+  link.parent = parent
+  assert.deepEqual(parser('css-select').selectAll('p > a', [parent, link]), [link])
 })
 
 test('the Svelte language server reports and clears compiler diagnostics', async () => {

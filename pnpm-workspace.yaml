@@ -1,6 +1,6 @@
 overrides:
   adm-zip: 0.6.1
-  css-what: 8.1.0
+  node-html-parser: 9.0.22
   fetch-blob>node-domexception: file:./patches/native-domexception
   svelte-language-server>svelte: 5.55.7
   sharp: 0.35.5

@@ -2,11 +2,18 @@
 
 ## Publish preparation
 
-The root npm and pnpm lockfiles resolve semver 7.8.6 and css-what 8.1.0.
+The root npm and pnpm lockfiles resolve semver 7.8.6. The Markdown service
+in the LSP dependency tree uses an override for node-html-parser 9.0.22.
+This selects css-select 7.0.0, css-what 8.1.0 and domutils 4.1.2 together.
+The latter includes fixes for [DOM traversal](https://github.com/advisories/GHSA-42h4-gpjh-8xhf)
+and [feed parsing](https://github.com/advisories/GHSA-67qx-9g9r-35qr).
+Forcing domutils 4 directly breaks the default adapter in css-select 5.
+Tests check HTML link attributes, source positions and overlapping selector roots.
+
 The Svelte language server uses the same Svelte 5.55.7 compiler as
 `@askdkc/dsh-lsp-server`. The overrides cross the major versions requested
-by css-select and svelte-language-server. The dependency tests exercise HTML
-link selection and Svelte diagnostics through those packages. Remove each
+by vscode-markdown-languageservice and svelte-language-server. The dependency
+tests also exercise Svelte diagnostics. Remove each
 override when the upstream dependency range accepts the patched release.
 Applications installing Kiokuko resolve their own transitive dependencies
 and do not inherit these overrides.
