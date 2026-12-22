@@ -1,5 +1,8 @@
 overrides:
   adm-zip: 0.6.1
+  css-what: 8.1.0
+  fetch-blob>node-domexception: file:./patches/native-domexception
+  svelte-language-server>svelte: 5.55.7
   sharp: 0.35.5
   global-agent: 4.1.3
   zod: 4.6.6

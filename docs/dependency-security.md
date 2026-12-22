@@ -1,5 +1,24 @@
 # Dependency security status
 
+## Publish preparation
+
+The root npm and pnpm lockfiles resolve semver 7.8.6 and css-what 8.1.0.
+The Svelte language server uses the same Svelte 5.55.7 compiler as
+`@askdkc/dsh-lsp-server`. The overrides cross the major versions requested
+by css-select and svelte-language-server. The dependency tests exercise HTML
+link selection and Svelte diagnostics through those packages. Remove each
+override when the upstream dependency range accepts the patched release.
+Applications installing Kiokuko resolve their own transitive dependencies
+and do not inherit these overrides.
+
+The development Google client pulls in fetch-blob through gaxios and
+node-fetch. Its default import of `node-domexception` resolves to
+`patches/native-domexception`, which exports Node's native constructor.
+npm deduplicates the compatible local development dependency and pnpm
+uses a scoped override. Remove both when fetch-blob drops the import.
+
+## Earlier dependency checks
+
 Checked on 2026-10-09. These findings apply to this repository's development
 dependency graph and its CI configuration. Root npm/pnpm overrides do not
 propagate to an application's dependencies when Kiokuko is installed as a plugin.

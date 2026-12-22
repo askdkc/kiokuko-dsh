@@ -18,7 +18,7 @@ test('security overrides resolve consistently in both package-manager lockfiles'
   const npm = json('package-lock.json')
   const pnpm = yaml('pnpm-lock.yaml')
   const workspace = yaml('pnpm-workspace.yaml')
-  for (const [name, minimum] of Object.entries({ 'adm-zip': '0.6.1', sharp: '0.35.5', 'global-agent': '4.1.3', zod: '4.6.6' })) {
+  for (const [name, minimum] of Object.entries({ 'adm-zip': '0.6.1', 'css-what': '8.1.0', sharp: '0.35.5', 'global-agent': '4.1.3', zod: '4.6.6' })) {
     const version = manifest.overrides[name]
     assert.ok(gte(version, minimum), `${name}: the published security fix must not regress`)
     assert.equal(workspace.overrides[name], version)
@@ -34,18 +34,49 @@ test('security overrides resolve consistently in both package-manager lockfiles'
   }
 })
 
-test('both lockfiles exclude the affected undici release', () => {
+test('both lockfiles exclude affected semver, Svelte and undici releases', () => {
   const npm = json('package-lock.json')
   const pnpm = yaml('pnpm-lock.yaml')
-  const npmVersions = Object.entries(npm.packages)
-    .filter(([key]) => key.endsWith('/node_modules/undici') || key === 'node_modules/undici')
-    .map(([, entry]) => (entry as { version: string }).version)
-  const pnpmVersions = Object.keys(pnpm.packages).filter(key => key.startsWith('undici@'))
-    .map(key => key.slice('undici@'.length))
-  assert.ok(npmVersions.length > 0 && pnpmVersions.length > 0)
-  for (const version of [...npmVersions, ...pnpmVersions]) {
-    assert.ok(gte(version, '7.30.1'), `undici@${version}: security fix must not regress`)
+  for (const [name, minimum] of Object.entries({ semver: '7.8.6', svelte: '5.55.7', undici: '7.30.1' })) {
+    const npmVersions = Object.entries(npm.packages)
+      .filter(([key]) => key.endsWith(`/node_modules/${name}`) || key === `node_modules/${name}`)
+      .map(([, entry]) => (entry as { version: string }).version)
+    const pnpmVersions = Object.keys(pnpm.packages).filter(key => key.startsWith(`${name}@`))
+      .map(key => key.slice(name.length + 1))
+    assert.ok(npmVersions.length > 0 && pnpmVersions.length > 0)
+    for (const version of [...npmVersions, ...pnpmVersions]) {
+      assert.ok(gte(version, minimum), `${name}@${version}: security fix must not regress`)
+    }
   }
+})
+
+function requireFrom(...dependencies: string[]) {
+  let from = import.meta.url
+  for (const dependency of dependencies) from = realpathSync(findPackageJSON(dependency, from)!)
+  return createRequire(from)
+}
+
+test('the Markdown service can select HTML links through the patched selector parser', () => {
+  const markdown = requireFrom('@askdkc/dsh-lsp-server', 'vscode-langservers-extracted', 'vscode-markdown-languageservice')
+  const { parse } = markdown('node-html-parser')
+  const doc = parse('<p><a>skip</a><a href="#target">link</a></p>')
+  assert.equal(doc.querySelector('p > a[href^="#"]')?.text, 'link')
+})
+
+test('the Svelte language server reports and clears compiler diagnostics', async () => {
+  const { SvelteCheck } = requireFrom('@askdkc/dsh-lsp-server')('svelte-language-server')
+  const check = new SvelteCheck(root, { diagnosticSources: ['svelte'] })
+  const uri = new URL('./Probe.svelte', import.meta.url).href
+  await check.upsertDocument({ uri, text: '<p>{</p>' }, true)
+  assert.equal((await check.getDiagnostics())[0].diagnostics[0].code, 'js_parse_error')
+  await check.upsertDocument({ uri, text: '<p>Hello</p>' }, false)
+  assert.deepEqual((await check.getDiagnostics())[0].diagnostics, [])
+})
+
+test('fetch-blob resolves the native DOMException in the Google client dependency tree', async () => {
+  const blob = requireFrom('@deepseek-ai/dsh-llm-pi-ai', '@earendil-works/pi-ai', '@google/genai',
+    'google-auth-library', 'gaxios', 'node-fetch', 'fetch-blob')
+  assert.equal((await import(blob.resolve('node-domexception'))).default, globalThis.DOMException)
 })
 
 test('Zod rejects oversized constrained collections before parsing their elements', () => {
@@ -188,13 +219,12 @@ test('the bundled ONNX CPU runtime still performs inference without optional dow
 
 test('repository build approvals are explicit and match the tested CPU/prebuilt policy', () => {
   assert.deepEqual(yaml('pnpm-workspace.yaml').allowBuilds, {
-    '@google/genai': false, esbuild: true, 'onnxruntime-node': false, protobufjs: false, sharp: false,
+    '@google/genai': false, 'core-js': false, esbuild: true, 'onnxruntime-node': false, protobufjs: false, sharp: false,
   })
   const sharpEntry = transformersRequire.resolve('sharp')
   const sharpManifest = JSON.parse(readFileSync(join(dirname(sharpEntry), '../package.json'), 'utf8'))
   for (const lifecycle of ['preinstall', 'install', 'postinstall']) assert.equal(sharpManifest.scripts[lifecycle], undefined)
-  const piManifest = findPackageJSON('@earendil-works/pi-ai', createRequire(import.meta.url).resolve('@deepseek-ai/dsh-llm-pi-ai'))!
-  const genaiRequire = createRequire(realpathSync(piManifest))
+  const genaiRequire = requireFrom('@deepseek-ai/dsh-llm-pi-ai', '@earendil-works/pi-ai')
   assert.equal(typeof genaiRequire('@google/genai').GoogleGenAI, 'function')
   const esbuild = createRequire(import.meta.url)('esbuild')
   assert.match(esbuild.transformSync('const value: number = 42', { loader: 'ts' }).code, /value = 42/)

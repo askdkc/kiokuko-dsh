@@ -10,7 +10,7 @@ import Projections from '@deepseek-ai/dsh-session-projection'
 import Agents from '@deepseek-ai/dsh-agent'
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
 import Tools from '@deepseek-ai/dsh-tools'
-import * as NativeExecutor from '@deepseek-ai/dsh-tool-registry-native'
+import { nativeToolPlugin } from '../helpers/native-tools.js'
 
 // Use the installed native Goal domain/driver, not a mock rejection hook.
 async function fixture() {
@@ -18,6 +18,7 @@ async function fixture() {
   const load = (name: string) => import(pathToFileURL(join(packages, '@deepseek-ai', name, 'lib/index.js')).href)
   const [goals, driver, goalTools] = await Promise.all(['dsh-goal', 'dsh-goal-round-driver', 'dsh-tool-goal'].map(load))
   const harness = await import(new URL('../helpers/kiokuko-driver.mjs', import.meta.url).href)
+  const NativeExecutor = await nativeToolPlugin(Tools)
   const ctx = new Context(), requests: any[] = [], errors: unknown[] = []
   for (const plugin of [Llm, ...sessionPlugins, Projections, Agents, SystemPrompt, Tools, NativeExecutor, harness.default, goals.default, driver, goalTools]) {
     await ctx.plugin(plugin)

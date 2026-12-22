@@ -1,0 +1,7 @@
+{
+  "name": "node-domexception",
+  "version": "1.0.0+native.0",
+  "private": true,
+  "type": "module",
+  "main": "./index.js"
+}

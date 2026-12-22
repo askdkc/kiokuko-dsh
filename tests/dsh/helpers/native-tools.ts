@@ -1,6 +1,16 @@
 import assert from 'node:assert/strict'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
+import type { Plugin } from '@deepseek-ai/cordis'
+import type Tools from '@deepseek-ai/dsh-tools'
+
+/** Load the plugin matching the tools service in this test's module graph. */
+export async function nativeToolPlugin(tools: typeof Tools, packages?: string): Promise<Plugin> {
+  const name = 'setRoot' in tools.prototype
+    ? '@deepseek-ai/dsh-tool-registry-native'
+    : '@deepseek-ai/dsh-tool-executor-native'
+  return import(packages ? pathToFileURL(join(packages, name, 'lib/index.js')).href : name)
+}
 
 /** Minimal test hosts must provide the registry used for prompt admission. */
 export async function mountPromptProjections(ctx: any, packages: string, fibers: any[]): Promise<void> {
@@ -18,12 +28,10 @@ export async function mountPromptProjections(ctx: any, packages: string, fibers:
 /** Install the selected host's actual native executor, not a registry shim. */
 export async function mountNativeTools(ctx: any, tools: any, packages: string, fibers: any[]): Promise<void> {
   await mountPromptProjections(ctx, packages, fibers)
-  const current = typeof tools.default?.prototype?.setRoot === 'function'
-  fibers.push(await ctx.plugin(tools.default, current ? {} : { mode: 'native' }))
-  if (current) {
-    const executor = await import(pathToFileURL(join(packages, '@deepseek-ai/dsh-tool-registry-native/lib/index.js')).href)
-    fibers.push(await ctx.plugin(executor, {}))
-  }
+  const prototype = tools.default?.prototype ?? {}
+  const separate = 'setRoot' in prototype || 'setExecutor' in prototype
+  fibers.push(await ctx.plugin(tools.default, separate ? {} : { mode: 'native' }))
+  if (separate) fibers.push(await ctx.plugin(await nativeToolPlugin(tools.default, packages), {}))
 }
 
 /** Preserve direct model batches and nested host calls as distinct native paths. */

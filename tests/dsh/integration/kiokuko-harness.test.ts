@@ -3,13 +3,13 @@ import test from 'node:test'
 import {readFile} from 'node:fs/promises'
 import YAML from 'yaml'
 import { Context } from '@deepseek-ai/cordis'
-import Agents from '@deepseek-ai/dsh-agent'
+import Agents, { type AgentHandle } from '@deepseek-ai/dsh-agent'
 import { sessionDataInjection, sessionPlugins } from '../helpers/session-runtime.js'
 import { SessionId } from '@deepseek-ai/dsh-session'
 import Projections from '@deepseek-ai/dsh-session-projection'
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
 import Tools from '@deepseek-ai/dsh-tools'
-import * as NativeExecutor from '@deepseek-ai/dsh-tool-registry-native'
+import { nativeToolPlugin } from '../helpers/native-tools.js'
 import * as Harness from '../../../src/dsh/harness/index.js'
 import Llm, { LlmAdapter, LlmError, createUserMessage, isAgentLoopRequest } from '@deepseek-ai/dsh-llm'
 import { KiokukoAgentFactory, type KiokukoHarnessAgent } from '../../../src/dsh/harness/factory.js'
@@ -29,7 +29,7 @@ async function fixture(productionPlugin = false, maxSteps?: number, nativeTools 
   const ctx = new Context(), requests: unknown[] = []
   for (const plugin of [Llm, ...sessionPlugins, Projections, Agents]) await ctx.plugin(plugin)
   if (nativeTools) for (const plugin of [SystemPrompt, Tools]) await ctx.plugin(plugin)
-  if (nativeTools) await ctx.plugin(NativeExecutor)
+  if (nativeTools) await ctx.plugin(await nativeToolPlugin(Tools))
   ctx.llm.registerAdapter(['harness-fixture'], new class extends LlmAdapter {
     override async resolveModel(provider: string, model: string) { return { provider, id: model, name: model, context: { contextWindow: 32768 }, ...modelDefaults } }
     async *stream(options: any) {
@@ -49,16 +49,27 @@ async function fixture(productionPlugin = false, maxSteps?: number, nativeTools 
   return { ctx, factory, requests, async close() { await factory.dispose(); await plugin.dispose(); await ctx.fiber.dispose() } }
 }
 
+// Only split-session hosts expose this registry entry point.
+type Handoff = Parameters<KiokukoAgentFactory['createFromData']>
+function assertSessionHandoff(ctx: Context): asserts ctx is Context & {
+  sessionData: { create(id: SessionId): Promise<Handoff[1]> }
+  agents: { createFromData(data: Handoff[1], options: Handoff[2]): Promise<AgentHandle> }
+} {
+  assert.equal(typeof ctx.get('sessionData', false)?.create, 'function')
+  assert.ok('createFromData' in ctx.agents && typeof ctx.agents.createFromData === 'function')
+}
+
 test('a SessionData handoff closes exactly once on teardown or failed setup', { skip: !sessionDataInjection.length }, async () => {
   const f = await fixture(true)
   try {
+    assertSessionHandoff(f.ctx)
     for (const failSetup of [false, true]) {
       const id = SessionId(`data-handoff-${failSetup}`)
       const data = await f.ctx.sessionData.create(id)
       const close = data.close.bind(data)
       let closes = 0
       data.close = async () => { closes++; await close() }
-      const result = f.ctx.agents.createFromData(data, {
+      const result: Promise<AgentHandle> = f.ctx.agents.createFromData(data, {
         mode: 'create',
         setup() { if (failSetup) throw new Error('setup rejected') },
       })
