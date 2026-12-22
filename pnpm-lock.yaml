@@ -31,7 +31,7 @@ importers:
         version: 2.1.2
       agenticreplay:
         specifier: latest
-        version: 0.1.34
+        version: 0.1.37
       jose:
         specifier: 6.2.18
         version: 6.2.18
@@ -45,8 +45,8 @@ importers:
         specifier: 4.1.2
         version: 4.1.2
       semver:
-        specifier: 7.8.5
-        version: 7.8.5
+        specifier: 7.8.6
+        version: 7.8.6
       yaml:
         specifier: 2.9.0
         version: 2.9.0
@@ -1168,8 +1168,8 @@ packages:
     resolution: {integrity: sha512-TQf59BsZnytt8GdJKLPfUZ54g/iaUL2OWDSFCCvMOhsHduDQxO8xC4PNeyIkVcA5KwL2phPSv0douC0fgWzmnA==}
     engines: {node: '>= 20'}
 
-  agenticreplay@0.1.34:
-    resolution: {integrity: sha512-vWvk0CFumfA9CJOU2GFexWrvonQYe6lTds1cEkxDzZ1PVd3J3dOpXvUV7w6+r8yGCIu5dUMqewqZbIkrSTthbw==}
+  agenticreplay@0.1.37:
+    resolution: {integrity: sha512-sEfjp2CxGOAaXODjxmWHxhyVzyyW4obEfJPrbmMJk+k7otkiPwlVdMq9yk/wY4OKpeAeRy7SJVDSiQIDklL/MA==}
     engines: {node: '>=24.0.0'}
     hasBin: true
     bundledDependencies:
@@ -1673,8 +1673,8 @@ packages:
   scule@1.3.0:
     resolution: {integrity: sha512-6FtHJEvt+pVMIB9IBY+IcCJ6Z5f1iQnytgyfKMhDKgmzYG+TeH/wx1y3l27rshSbLiSanrR9ffZDrEsmjlQF2g==}
 
-  semver@7.8.5:
-    resolution: {integrity: sha512-Y7/KDsb8LjooZpwaqGyulO6DQlksgCncchHGk+sZIY4SBvUocMBEFH5Ur1fI4dV+Jvl0w6cjvucaIi40puRioA==}
+  semver@7.8.6:
+    resolution: {integrity: sha512-9lpSSU4Mly3mrtruwLs1eLK6+gzbzqeBFwRNjIjE+9LuDpWdYctrQlQ3ej1Ilgi7gknpsTRnPoLP8DpCHqHIJw==}
     engines: {node: '>=10'}
     hasBin: true
 
@@ -2913,7 +2913,7 @@ snapshots:
 
   agent-base@9.0.0: {}
 
-  agenticreplay@0.1.34: {}
+  agenticreplay@0.1.37: {}
 
   ansi-regex@5.0.1:
     optional: true
@@ -3117,7 +3117,7 @@ snapshots:
     dependencies:
       globalthis: 1.0.4
       matcher: 4.0.0
-      semver: 7.8.5
+      semver: 7.8.6
       serialize-error: 8.1.0
 
   globalthis@1.0.4:
@@ -3375,7 +3375,7 @@ snapshots:
 
   scule@1.3.0: {}
 
-  semver@7.8.5: {}
+  semver@7.8.6: {}
 
   serialize-error@8.1.0:
     dependencies:
@@ -3385,7 +3385,7 @@ snapshots:
     dependencies:
       '@img/colour': 1.1.0
       detect-libc: 2.1.2
-      semver: 7.8.5
+      semver: 7.8.6
     optionalDependencies:
       '@img/sharp-darwin-arm64': 0.35.5
       '@img/sharp-darwin-x64': 0.35.5
@@ -3543,7 +3543,7 @@ snapshots:
 
   typescript-auto-import-cache@0.3.6:
     dependencies:
-      semver: 7.8.5
+      semver: 7.8.6
 
   typescript-language-server@4.4.1:
     dependencies:
@@ -3604,7 +3604,7 @@ snapshots:
       jsonc-parser: 3.3.1
       regenerator-runtime: 0.13.11
       request-light: 0.7.0
-      semver: 7.8.5
+      semver: 7.8.6
       typescript: 4.9.5
       vscode-css-languageservice: 6.3.10
       vscode-html-languageservice: 5.6.2
