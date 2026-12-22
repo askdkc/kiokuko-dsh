@@ -5,6 +5,7 @@ overrides:
   zod: 4.6.6
 
 allowBuilds:
+  core-js: false
   '@google/genai': false
   esbuild: true
   onnxruntime-node: false

@@ -42,7 +42,7 @@ ObservationPack 默认保持 `observationPack: { mode: auto }`。若完整行摘
 在 DSH 源码目录中首次安装并启动 Web 版：
 
 ```bash
-pnpm dsh plugin --profile web add kiokuko-dsh
+pnpm dsh plugin --profile web add kiokuko-dsh --allow-build=kiokuko-dsh '--allow-build=!core-js'
 pnpm dsh web
 ```
 
@@ -50,7 +50,7 @@ pnpm dsh web
 
 ```bash
 pnpm dsh plugin --profile dsh-cli add @askdkc/dsh-cli
-pnpm dsh plugin --profile dsh-cli add kiokuko-dsh
+pnpm dsh plugin --profile dsh-cli add kiokuko-dsh --allow-build=kiokuko-dsh '--allow-build=!core-js'
 pnpm dsh --profile dsh-cli
 ```
 
@@ -75,7 +75,7 @@ AgenticReplay 的功能配置会自动安装，**无需手动设置**。每次�
 
 ```bash
 pnpm dsh plugin --profile web remove kiokuko-dsh
-pnpm dsh plugin --profile web add kiokuko-dsh@latest
+pnpm dsh plugin --profile web add kiokuko-dsh@latest --allow-build=kiokuko-dsh '--allow-build=!core-js'
 pnpm dsh web
 ```
 
@@ -83,7 +83,7 @@ pnpm dsh web
 
 ```bash
 pnpm dsh plugin --profile dsh-cli remove kiokuko-dsh
-pnpm dsh plugin --profile dsh-cli add kiokuko-dsh@latest
+pnpm dsh plugin --profile dsh-cli add kiokuko-dsh@latest --allow-build=kiokuko-dsh '--allow-build=!core-js'
 pnpm dsh --profile dsh-cli
 ```
 
@@ -95,9 +95,9 @@ pnpm dsh --profile dsh-cli
 pnpm config set --location=global --json minimumReleaseAge 0
 pnpm config get minimumReleaseAge
 pnpm dsh plugin --profile web remove kiokuko-dsh
-pnpm dsh plugin --profile web add kiokuko-dsh@latest
+pnpm dsh plugin --profile web add kiokuko-dsh@latest --allow-build=kiokuko-dsh '--allow-build=!core-js'
 pnpm dsh plugin --profile dsh-cli remove kiokuko-dsh
-pnpm dsh plugin --profile dsh-cli add kiokuko-dsh@latest
+pnpm dsh plugin --profile dsh-cli add kiokuko-dsh@latest --allow-build=kiokuko-dsh '--allow-build=!core-js'
 ```
 
 此设置会保存到全局配置，后续 pnpm 安装和更新也会关闭发布时间检查。
@@ -257,15 +257,9 @@ ObservationPack（`observationPack: { mode: auto }`）会将大型、成功的�
 
 Laya 压缩另有独立配置，默认值为 `typedDecisions.laya-coreml.compaction.mode: off`。显式选择 `shadow` 会评估但不改变历史；`auto` 仍处于 `experimental_not_qualified` 状态。此开关保留 ObservationPack 和原生摘要的现有行为。Akinator 仅使用经过验证的 debug/research/writing 范围；可选 Skill 选择最多使用四个信息完整的候选，并由模型最多追加选择一个。请参阅[Laya 设置与评估](docs/semantic-compaction.md#local-laya)。
 
-## 可选代码分析
+## 内置代码分析
 
-`kioku.code` 通过 `@askdkc/dsh-lsp-server`，在 Lisp 中读取代码结构和只读 LSP 结果。
-请在 `kiokuko-dsh` 所用的同一 profile 中安装或更新。CLI 版请将 `web` 替换为 `dsh-cli`。
-
-```sh
-pnpm dsh plugin --profile web add @askdkc/dsh-lsp-server@latest
-pnpm dsh plugin --profile web update @askdkc/dsh-lsp-server --latest
-```
+完整版通过 `lsp` 提供代码导航，通过 `lsp_extra` 提供诊断、补全和基于 23 种 Tree-sitter 语法的结构分析。Lisp 也可使用 `kioku.code`。如果同一配置中已单独安装 `@askdkc/dsh-lsp-server`，请在升级前移除独立插件。PHP/Blade 语言服务需要 PATH 中的 `phpantom_lsp`。
 
 详见[设置、支持的语言和限制](docs/code-intelligence.md)。
 

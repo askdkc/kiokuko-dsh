@@ -1,101 +1,93 @@
-# Optional code intelligence
+# Built-in code intelligence
 
-`kioku.code` lets Lisp inspect code structure and read-only LSP results from
-files on disk. [@askdkc/dsh-lsp-server v0.1.14](https://github.com/askdkc/dsh-lsp-server/releases/tag/v0.1.14)
-provides `CodeIntelligenceServiceV1`; a local provider patch is no longer an
-installation prerequisite. The provider owns Tree-sitter, grammars, snapshots
-and language servers. Core alone does not load them.
+The full `kiokuko-dsh` package includes
+[@askdkc/dsh-lsp-server 0.1.22](https://github.com/askdkc/dsh-lsp-server/tree/a796ea97b4fb3c8f4f92786ce8b30f610f65673c).
+Install [Kiokuko](dsh-plugin.md#install) once in each intended profile.
+The native tools work without Lisp. The separately composed core and
+optional Lisp artifacts omit the provider and its language servers.
 
-## Install or update
+## Migrating from the standalone plugin
 
-Use Node.js >=24.16.0 and [set up Lisp and SBCL](lisp.md). In the DSH source
-directory, install the provider in the same profile as `kiokuko-dsh`:
-
-```sh
-pnpm dsh plugin --profile web add @askdkc/dsh-lsp-server@latest
-```
-
-For an existing installation:
-
-```sh
-pnpm dsh plugin --profile web update @askdkc/dsh-lsp-server --latest
-```
-
-For CLI, replace `web` with `dsh-cli`. For a global `dsh` installation, omit
-`pnpm`. Restart the owning profile, enable Lisp with `/kioku-lisp enable`, then
-evaluate this Lisp expression:
-
-```lisp
-(kioku.code:capabilities)
-```
-
-The provider must be visible in the calling agent's service realm. Check the
-response's `status` and `data.languageCapabilities`, `data.sourceKinds`,
-`data.queryIds` and `data.limits`. Package installation alone does not establish
-that a particular language server is ready.
-
-## Supported operations and limits
-
-The provider bundles these structural grammars:
-
-- JavaScript: `.js`, `.jsx`, `.mjs`, `.cjs`
-- TypeScript: `.ts`, `.mts`, `.cts`
-- TSX: `.tsx`
-
-PHP, Blade, Svelte, HTML, CSS and Rust structural grammars are not bundled.
-Existing LSP routing is separate from structural support. Semantic operations
-require a configured server and its negotiated capabilities; capability
-inspection does not start a server and may report `server_not_ready`.
-
-Snapshots are disk-only, with zero-based UTF-16, half-open ranges. Handles belong
-to one evaluation and cannot be saved for reuse. Query IDs, source spans, result
-sizes and evaluation budgets are bounded. Preserve `partial`, `omitted` and
-snapshot metadata; a partial count is not the total. See [the API and bounded
-aggregation example](lisp.md#read-only-code-intelligence).
-
-## Verification scope
-
-The [optional workflow](../.github/workflows/code-intelligence.yml) configures
-source and packed checks on macOS, Ubuntu 26.04 and Arch. Linux uses
-`--development-only`; macOS also requests protected execution. A configured job
-is not evidence of a pass. Linux protected acceptance
-is not established by these checks.
-
-The [local provider patch](../patches/code-intelligence/README.md) remains a
-historical regression fixture. `test:code-intelligence` and
-`test:code-intelligence:packed` test that fixture, not the installed
-registry provider. Do not apply it to a released V1 provider. A failed sandbox
-probe leaves protected mode unavailable; it does not reduce isolation.
-
-## Recovery and removal
-
-- `unavailable`: check the profile, service realm and V1 contract, then restart.
-- `unsupported` or `server_not_ready`: check language support and server configuration.
-- `stale`: open a new snapshot in a new evaluation.
-- `partial` or `limit_exceeded`: reduce the request and retain omission metadata.
-
-Disable Lisp with `/kioku-lisp disable` before removing the provider:
+Stop DSH. If the profile already lists the standalone bundle, remove that
+bundle **before** installing this version of Kiokuko. For the CLI profile,
+replace `web` with `dsh-cli`. Keep existing row overrides in the profile patch.
 
 ```sh
 pnpm dsh plugin --profile web remove @askdkc/dsh-lsp-server
 ```
 
-Use `dsh-cli` for CLI. Removal does not lift protected-session restrictions or
-authorize a fallback to generic tools.
+The full suite registers the same four rows once. Other providers claiming
+the same extensions can cause `LSP_CONFLICT`. If pnpm reports
+`ERR_PNPM_IGNORED_BUILDS` for `core-js`, follow the [install guide](dsh-plugin.md#install)
+and confirm `kiokuko-dsh` appears in the profile's bundle list. Restart DSH.
 
-## Timeout ownership
+## Using the tools
 
-The V1 adapter binds an evaluation to the host's agent, session, workspace,
-service scope and provider object identity. It distinguishes caller cancellation,
-caller deadlines and its own operation deadline. It has no host-native response
-batch ID and cannot identify the process range of a generic `lsp_diagnostics`
-call. Those native diagnostic deadlines and process termination belong to
-`dsh-cli` / `dsh-lsp-server`; changing this plugin does not repair their 60-second
-provider deadline. Do not infer a batch from a call ID, tool name or elapsed time.
+Run `lsp_extra` with `{"operation":"status"}` to see routed file suffixes,
+server availability and parser capabilities. To inspect parsers alone, use
+`{"operation":"snapshot","action":"capabilities"}`. From the source checkout,
+`npm run lsp:doctor -- --json` checks the local executables. Pass
+`--config path/to/provider.json` to check a custom configuration.
 
-A timeout or cancelled diagnostic is unverified, not an empty successful result.
-The adapter retains its existing evaluation budget and rejects stale snapshots
-and provider changes. This plugin does not suppress push notifications or alter
-the provider's protection against delayed notifications. A cross-call timeout
-limit needs a host contract that explicitly identifies the shared execution
-range, workspace and provider and distinguishes Stop from deadline expiry.
+| Tool | Operations | Cursor coordinates |
+| --- | --- | --- |
+| `lsp` | `goToDefinition`, `findReferences`, `goToImplementation`, `hover` | One-based UTF-16 line and character |
+| `lsp_extra` | `diagnostics`, `completion` | Completion uses one-based UTF-16 |
+| `lsp_extra` | `snapshot`, `structure`, `semantic` | Zero-based UTF-16 with half-open ranges |
+
+The bundled servers cover TypeScript/JavaScript including TSX and JSX, Svelte,
+HTML, CSS/PCSS and Tailwind. For PHP and Blade language services, put
+`phpantom_lsp` on PATH or configure the `lsp-webstack-provider` row.
+The default missing-server policy is `warn`. Other servers remain available.
+Unsupported documents such as Markdown return a `skipped` diagnostic. A skip,
+omission or timeout leaves some or all of the document unverified.
+
+A typical sequence of `lsp_extra` calls follows. Substitute the returned
+snapshot handle for `HANDLE` and release it when done.
+
+```json
+{"operation":"snapshot","action":"open","file_path":"src/example.ts"}
+{"operation":"structure","action":"outline","handle":"HANDLE"}
+{"operation":"structure","action":"query","query_id":"calls","handle":"HANDLE"}
+{"operation":"semantic","action":"hover","position_line":0,"position_character":16,"handle":"HANDLE"}
+{"operation":"snapshot","action":"release","handle":"HANDLE"}
+```
+
+Use `enclosing` to find surrounding syntax and `span` with a `node_handle`
+to read a bounded source excerpt. The registered queries are `declarations`,
+`calls` and `imports`, subject to grammar support. Semantic actions include
+`definition`, `references`, `implementation`, `hover`, `diagnostics` and
+`completion`. The tools read files on disk in the active session's working
+directory. Reopen stale snapshots after changes.
+
+The 23 Tree-sitter WASM grammars cover Bash, C, C#, C++, Common Lisp, CSS,
+Go, Haskell, HTML, Java, JavaScript, JSON, Julia, OCaml implementation and
+interface, PHP, Python, QL DBScheme, Ruby, Rust, Scala, TypeScript and TSX.
+Svelte script regions reuse the JavaScript and TypeScript grammars. PHP
+structural queries work without PHPantom. Blade templates and Markdown have
+no structural parser. Common Lisp parsing never evaluates source.
+
+## Configuration and Lisp
+
+Override the existing `lsp-webstack-provider`, `tool-lsp` or `tool-lsp-extra`
+row by ID in the profile's `cordis.patch.yml`. The
+[provider configuration](https://github.com/askdkc/dsh-lsp-server/blob/a796ea97b4fb3c8f4f92786ce8b30f610f65673c/docs/usage.md#configuration)
+also describes server commands and routing. Profile patches replace a row's
+whole config. Both tools default to 60 seconds and 32,000 result characters.
+The bundle caps locations and diagnostics at 200 each and completions at 100.
+
+With Lisp enabled, start with `(kioku.code:capabilities)`. The V1 bridge
+checks the calling agent, session, workspace, service scope and provider.
+Its handles expire after each evaluation. Protected sessions keep their
+existing restrictions on direct native tools. See [examples and evaluation
+budgets](lisp.md#read-only-code-intelligence).
+
+## Verification
+
+With the current DSH fixture staged, build Kiokuko and run
+`node scripts/run-tests.mjs tests/dsh/integration/bundled-lsp.test.ts`
+with `KIOKUKO_REQUIRE_DSH_NATIVE=1`. This checks the upstream patch and
+runs native requests. The native pack check repeats it against the installed
+tarball. The [code-intelligence workflow](../.github/workflows/code-intelligence.yml)
+retains the historical provider as a source regression fixture. Its packed
+profile selects Kiokuko alone. Linux checks cover development mode.

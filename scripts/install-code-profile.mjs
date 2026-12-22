@@ -25,7 +25,7 @@ const pack=async(directory,label)=>{
  const archives=(await readdir(destination)).filter(file=>file.endsWith('.tgz'));assert.equal(archives.length,1);return join(destination,archives[0])
 }
 const expectedPackageVersion=JSON.parse(await readFile(join(root,'package.json'),'utf8')).version
-const provider=await pack(join(base,'dsh-lsp-server'),'provider'),suite=await pack(root,'suite')
+const suite=await pack(root,'suite')
 // Reproduce the selected installed host graph, not a named historical release.
 const installedVersions={}
 const packageRoot=resolve(process.env.KIOKUKO_DSH_PACKAGE_ROOT ?? join(root,'tests/fixtures/dsh-runtime/node_modules'))
@@ -40,16 +40,16 @@ const historicalDependencies=historical?JSON.parse(await readFile(join(root,'scr
 const cli=!historical&&process.env.KIOKUKO_CODE_CLI_ROOT?`file:${await pack(resolve(process.env.KIOKUKO_CODE_CLI_ROOT),'cli')}`:'latest'
 await writeFile(join(profile,'package.json'),JSON.stringify({private:true,type:'module',allowScripts:{},dependencies:{...hostDependencies,
  ...(selected?{}:{'@askdkc/dsh-cli':cli}),...historicalDependencies,
- '@askdkc/dsh-lsp-server':`file:${provider}`,'kiokuko-dsh':`file:${suite}`},
- dsh:{profile:{bundles:['@askdkc/dsh-lsp-server','kiokuko-dsh']}},
+ 'kiokuko-dsh':`file:${suite}`},
+ dsh:{profile:{bundles:['kiokuko-dsh']}},
 },null,2)+'\n')
 await run('npm',['install','--ignore-scripts','--legacy-peer-deps'],profile)
 for(const [name,version] of Object.entries({...hostDependencies,...historicalDependencies,'kiokuko-dsh':expectedPackageVersion}))assert.equal(JSON.parse(await readFile(join(profile,'node_modules',name,'package.json'),'utf8')).version,version)
 if(selected){
  for(const directory of [profile,join(profile,'node_modules/@askdkc/dsh-lsp-server'),join(profile,'node_modules/kiokuko-dsh')]){stageCodeHost(directory,selected);assertCodeConsumerHost(directory,selected)}
- console.log(`Installed packed provider and Kiokuko against official DSH ${selected.sha}.`)
+ console.log(`Installed packed Kiokuko with bundled LSP against official DSH ${selected.sha}.`)
 }else{
 const installedCli=JSON.parse(await readFile(join(profile,'node_modules/@askdkc/dsh-cli/package.json'),'utf8'))
 assert.equal(installedCli.name,'@askdkc/dsh-cli');assert.ok(typeof installedCli.version==='string'&&installedCli.version!=='latest')
-console.log(`Installed packed provider and Kiokuko in the isolated ${historical?'historical regression':'selected host'} CLI ${installedCli.version} profile fixture.`)
+console.log(`Installed packed Kiokuko with bundled LSP in the isolated ${historical?'historical regression':'selected host'} CLI ${installedCli.version} profile fixture.`)
 }

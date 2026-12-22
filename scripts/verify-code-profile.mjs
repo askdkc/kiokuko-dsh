@@ -16,7 +16,9 @@ try{
  const entries=boot.prepareProfileEntries(ctx,rows,pathToFileURL(profile+'/').href)
  assert.ok(entries.every(entry=>!entry.disabled),JSON.stringify(entries))
  assert.ok(entries.some(entry=>entry.name==='kiokuko-dsh'))
- assert.ok(entries.some(entry=>entry.name==='@askdkc/dsh-lsp-server/provider'))
+ assert.deepEqual(entries.filter(entry=>entry.name.startsWith('kiokuko-dsh/lsp/')).map(entry=>entry.id),
+   ['lsp','lsp-webstack-provider','tool-lsp','tool-lsp-extra'])
+ assert.ok(!entries.some(entry=>entry.name.startsWith('@askdkc/dsh-lsp-server/')))
  for(const name of ['kiokuko-dsh','@askdkc/dsh-lsp-server']){
   const manifest=JSON.parse(await readFile(join(packages,name,'package.json'),'utf8'))
   assert.equal(boot.evaluatePluginCompatibility(manifest,{},boot.getDshRuntimeVersion()),undefined)

@@ -84,13 +84,19 @@ counts. Those measurements do not represent provider token usage or cost.
 
 ## Install
 
+The full package includes [code intelligence](code-intelligence.md). Remove
+the standalone LSP bundle from the same profile before upgrading. The quoted
+`'--allow-build=!core-js'` flag disables an unnecessary dependency install
+script. With pnpm versions lacking this flag, set `core-js: false` under
+`allowBuilds` in the profile's `pnpm-workspace.yaml` and omit the flag.
+
 The published `kiokuko-dsh` npm package is the one-shot path when a matching
 release is available because its tarball already contains `dist/`:
 
 Run the following from a DeepSeek Harness checkout:
 
 ```bash
-pnpm dsh plugin --profile web add kiokuko-dsh --allow-build=kiokuko-dsh
+pnpm dsh plugin --profile web add kiokuko-dsh --allow-build=kiokuko-dsh '--allow-build=!core-js'
 pnpm dsh --profile web --dump-config
 ```
 
@@ -98,7 +104,7 @@ For the [dsh-cli](https://github.com/askdkc/dsh-cli) terminal UI, use its `dsh-c
 
 ```bash
 pnpm dsh plugin --profile dsh-cli add @askdkc/dsh-cli
-pnpm dsh plugin --profile dsh-cli add kiokuko-dsh --allow-build=kiokuko-dsh
+pnpm dsh plugin --profile dsh-cli add kiokuko-dsh --allow-build=kiokuko-dsh '--allow-build=!core-js'
 pnpm dsh --profile dsh-cli
 ```
 
@@ -119,13 +125,13 @@ pnpm as the `--allow-build` value. For example, a tarball at
 
 ```bash
 dsh plugin --profile web add /absolute/path/to/local-packages/kiokuko-dsh.tgz \
-  --allow-build=kiokuko-dsh@file:../../local-packages/kiokuko-dsh.tgz
+  --allow-build=kiokuko-dsh@file:../../local-packages/kiokuko-dsh.tgz '--allow-build=!core-js'
 ```
 
 For a direct GitHub install, run the following from a DeepSeek Harness checkout:
 
 ```bash
-pnpm dsh plugin --profile web add github:askdkc/kiokuko-dsh
+pnpm dsh plugin --profile web add github:askdkc/kiokuko-dsh '--allow-build=!core-js'
 pnpm dsh --profile web --dump-config
 ```
 
@@ -165,7 +171,7 @@ Then install the built directory using the installed DSH CLI (prefix `dsh` with
 `pnpm` when running from a DSH checkout):
 
 ```bash
-dsh plugin --profile web add /absolute/path/to/kiokuko-dsh
+dsh plugin --profile web add /absolute/path/to/kiokuko-dsh '--allow-build=!core-js'
 dsh --profile web --dump-config
 ```
 
@@ -218,7 +224,7 @@ pnpm dsh web
 If package files remain broken, stop DSH and reinstall the npm package:
 
 ```bash
-pnpm dsh plugin --profile web add kiokuko-dsh@latest --force
+pnpm dsh plugin --profile web add kiokuko-dsh@latest --force '--allow-build=!core-js'
 pnpm dsh web
 ```
 
@@ -592,23 +598,17 @@ See [AgenticReplay recording](agenticreplay-recording.md) for configuration, lim
 storage, disabling and removal.
 
 
-## Optional code-intelligence provider
+## Built-in code intelligence
 
-Enable Lisp through the existing session/preset route. Mount a V1-capable
-`@askdkc/dsh-lsp-server` bundle in the same intended preset/service realm; Kiokuko
-uses the calling agent's `codeIntelligence` service, scoped filesystem and process
-services. It never looks up a parent-global provider as a fallback. The V1 contract
-export is side-effect-free and imported only as a type. The checked-in declaration
-is generated from the unreleased provider prerequisite, so optional runtime absence
-does not prevent compilation or startup.
+The full bundle registers `lsp`, `lsp-webstack-provider`, `tool-lsp` and
+`tool-lsp-extra` as independent Cordis rows. Existing profile settings can
+target the same row IDs. Remove a standalone installation before upgrading.
+See [setup, languages and troubleshooting](code-intelligence.md).
 
-The current v0.1.12 registry artifact lacks V1. Use the [local patch recipe](../patches/code-intelligence/README.md)
-for development and review; it does not update your active CLI profile. For an
-installed compatible provider, confirm `(kioku.code:capabilities)` in the actual
-session instead of treating a download, build, or package version as activation.
-The suite and optional Lisp module contain the bridge; the core artifact contains
-neither Lisp code nor parser/server dependencies. See [the API](lisp.md#read-only-code-intelligence)
-for outcomes, scope, disk freshness, budgets, and protected fences.
+The Lisp bridge resolves `codeIntelligence` in the calling agent's service
+realm with its scoped filesystem and process services. The configured core
+and optional Lisp artifacts omit language servers and grammars. The Lisp
+artifact can use a separately mounted V1 provider. See [the Lisp API](lisp.md#read-only-code-intelligence).
 
 ### Observation and early verification
 

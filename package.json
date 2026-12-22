@@ -86,7 +86,8 @@
     "./models": {
       "types": "./dist/dsh/models/index.d.ts",
       "default": "./dist/dsh/models/index.js"
-    }
+    },
+    "./lsp/*": "./dsh/lsp/*.js"
   },
   "dsh": {
     "displayName": "Kiokuko DSH",
@@ -126,7 +127,8 @@
         "AgenticReplay traces belonging to the exact native DSH session",
         "Stored native DSH session IDs and histories for startup validation and legacy Kiokuko compatibility",
         "Bundled Rust guardrail manifests, bounded protocol and exact precompiled host artifact for explicitly enrolled TDD units",
-        "Bundled finite-domain micro-judge manifest, native verification receipt and exact platform artifact"
+        "Bundled finite-domain micro-judge manifest, native verification receipt and exact platform artifact",
+        "LSP queries read workspace documents, project configuration and checkout metadata through the calling DSH workspace"
       ],
       "writePaths": [
         "Bundled managed Skills and references under ~/.agents/skills on enabled plugin load",
@@ -144,7 +146,8 @@
         "Read-only fixed-argument Git commands for an explicitly captured Diff review",
         "Owned bash/zsh, PATH commands, builds/tests and Lisp with the normal user environment; explicit protected Lisp compatibility mode remains available",
         "Bundled Rust guardrail check/validate and the host-owned Node test runner for explicitly enrolled bounded TDD units; no download, Cargo, SBCL or PATH engine fallback",
-        "Bundled finite-domain micro judge for resolved request candidates through bounded stdin/stdout with deadlines; no automatic compiler, download or PATH fallback"
+        "Bundled finite-domain micro judge for resolved request candidates through bounded stdin/stdout with deadlines; no automatic compiler, download or PATH fallback",
+        "On-demand local language servers for TypeScript/JavaScript, Svelte, HTML, CSS and Tailwind, plus phpantom_lsp on PATH for PHP/Blade"
       ],
       "externalServices": [
         "GitHub or skills.sh for optional Skill discovery and source retrieval",
@@ -272,11 +275,13 @@
     "verify:plan": "node scripts/verify.mjs --plan",
     "test:verification": "node --test scripts/verification-contract.test.mjs",
     "verify:guardrail": "node scripts/guardrail-artifacts.mjs --verify-bundled",
-    "check:guardrail": "node scripts/guardrail-artifacts.mjs --check-host"
+    "check:guardrail": "node scripts/guardrail-artifacts.mjs --check-host",
+    "lsp:doctor": "dsh-lsp-webstack"
   },
   "dependencies": {
-    "@deepseek-ai/cosmokit": "~1.8.6-alpha.2",
-    "@deepseek-ai/schemastery": "~3.18.5-alpha.2",
+    "@askdkc/dsh-lsp-server": "0.1.22",
+    "@deepseek-ai/cosmokit": "~1.9.0",
+    "@deepseek-ai/schemastery": "~3.19.0",
     "@napi-rs/keyring": "2.1.2",
     "agenticreplay": "latest",
     "jose": "6.2.18",
@@ -348,17 +353,17 @@
     "@ai-sdk/openai": "4.0.83",
     "@ai-sdk/openai-compatible": "3.0.62",
     "@ai-sdk/provider": "4.0.21",
-    "@deepseek-ai/cordis": "latest",
-    "@deepseek-ai/dsh-agent": "0.2.1-alpha.3",
-    "@deepseek-ai/dsh-attachment": "0.2.1-alpha.3",
-    "@deepseek-ai/dsh-llm": "0.2.1-alpha.3",
-    "@deepseek-ai/dsh-llm-pi-ai": "0.2.1-alpha.3",
-    "@deepseek-ai/dsh-session": "0.2.1-alpha.3",
-    "@deepseek-ai/dsh-session-format": "0.2.1-alpha.3",
-    "@deepseek-ai/dsh-session-format-v0-to-v1": "0.2.1-alpha.3",
-    "@deepseek-ai/dsh-session-format-v1-to-v2": "0.2.1-alpha.3",
-    "@deepseek-ai/dsh-session-format-v2-to-v3": "0.2.1-alpha.3",
-    "@deepseek-ai/dsh-tools": "0.2.1-alpha.3",
+    "@deepseek-ai/cordis": "~4.1.0",
+    "@deepseek-ai/dsh-agent": "0.2.2-rc.1",
+    "@deepseek-ai/dsh-attachment": "0.2.2-rc.1",
+    "@deepseek-ai/dsh-llm": "0.2.2-rc.1",
+    "@deepseek-ai/dsh-llm-pi-ai": "0.2.2-rc.1",
+    "@deepseek-ai/dsh-session": "0.2.2-rc.1",
+    "@deepseek-ai/dsh-session-format": "0.2.2-rc.1",
+    "@deepseek-ai/dsh-session-format-v0-to-v1": "0.2.2-rc.1",
+    "@deepseek-ai/dsh-session-format-v1-to-v2": "0.2.2-rc.1",
+    "@deepseek-ai/dsh-session-format-v2-to-v3": "0.2.2-rc.1",
+    "@deepseek-ai/dsh-tools": "0.2.2-rc.1",
     "@huggingface/hub": "2.16.1",
     "@huggingface/transformers": "4.2.0",
     "@types/node": "24.13.3",

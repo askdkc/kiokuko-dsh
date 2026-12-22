@@ -34,7 +34,7 @@ Node.js **24.16.0 以上**と pnpm が必要です。
 DSH のソースディレクトリで、Web版を初回導入して起動します。
 
 ```bash
-pnpm dsh plugin --profile web add kiokuko-dsh
+pnpm dsh plugin --profile web add kiokuko-dsh --allow-build=kiokuko-dsh '--allow-build=!core-js'
 pnpm dsh web
 ```
 
@@ -42,7 +42,7 @@ CLI版を初回導入して起動します。
 
 ```bash
 pnpm dsh plugin --profile dsh-cli add @askdkc/dsh-cli
-pnpm dsh plugin --profile dsh-cli add kiokuko-dsh
+pnpm dsh plugin --profile dsh-cli add kiokuko-dsh --allow-build=kiokuko-dsh '--allow-build=!core-js'
 pnpm dsh --profile dsh-cli
 ```
 
@@ -60,7 +60,7 @@ DSH を停止してから、Web版を更新して再起動します。
 
 ```bash
 pnpm dsh plugin --profile web remove kiokuko-dsh
-pnpm dsh plugin --profile web add kiokuko-dsh@latest
+pnpm dsh plugin --profile web add kiokuko-dsh@latest --allow-build=kiokuko-dsh '--allow-build=!core-js'
 pnpm dsh web
 ```
 
@@ -68,7 +68,7 @@ DSH を停止してから、CLI版を更新して再起動します。
 
 ```bash
 pnpm dsh plugin --profile dsh-cli remove kiokuko-dsh
-pnpm dsh plugin --profile dsh-cli add kiokuko-dsh@latest
+pnpm dsh plugin --profile dsh-cli add kiokuko-dsh@latest --allow-build=kiokuko-dsh '--allow-build=!core-js'
 pnpm dsh --profile dsh-cli
 ```
 
@@ -81,9 +81,9 @@ pnpm dsh --profile dsh-cli
 pnpm config set --location=global --json minimumReleaseAge 0
 pnpm config get minimumReleaseAge
 pnpm dsh plugin --profile web remove kiokuko-dsh
-pnpm dsh plugin --profile web add kiokuko-dsh@latest
+pnpm dsh plugin --profile web add kiokuko-dsh@latest --allow-build=kiokuko-dsh '--allow-build=!core-js'
 pnpm dsh plugin --profile dsh-cli remove kiokuko-dsh
-pnpm dsh plugin --profile dsh-cli add kiokuko-dsh@latest
+pnpm dsh plugin --profile dsh-cli add kiokuko-dsh@latest --allow-build=kiokuko-dsh '--allow-build=!core-js'
 ```
 
 この設定はグローバルに保存され、以後の pnpm のインストール・更新でも公開後の
@@ -279,14 +279,8 @@ ObservationPack（既定値 `observationPack: { mode: auto }`）は、大きな�
 
 Layaの圧縮には独立した設定があり、`typedDecisions.laya-coreml.compaction.mode: off` が既定です。明示的な `shadow` は履歴を変えずに評価し、`auto` は `experimental_not_qualified` として停止します。ObservationPackとnative summaryは既存設定を維持します。Akinatorは検証済みのdebug／research／writingだけを自動判定し、任意Skillは完全な説明を持つ最大4候補から最大1個を選びます。[Layaの設定と評価](docs/semantic-compaction.md#local-laya)を参照してください。
 
-## 任意のコード解析
+## コード解析
 
-`kioku.code` は、`@askdkc/dsh-lsp-server` と連携して、Lisp からコード構造と読み取り専用の LSP 結果を取得します。
-導入・更新は `kiokuko-dsh` と同じプロファイルで行います。CLI版では `web` を `dsh-cli` に置き換えてください。
-
-```sh
-pnpm dsh plugin --profile web add @askdkc/dsh-lsp-server@latest
-pnpm dsh plugin --profile web update @askdkc/dsh-lsp-server --latest
-```
+通常版では、`lsp` で定義・参照・実装の検索やホバー表示ができます。`lsp_extra` では診断、補完、23 種の Tree-sitter 文法による構文解析が使えます。Lisp からは `kioku.code` でも利用できます。同じプロファイルに単体版の `@askdkc/dsh-lsp-server` がある場合は、更新前に単体版を削除してください。PHP／Blade の言語サーバーを使うには、PATH 上に `phpantom_lsp` が必要です。
 
 [設定・対応言語・制限](docs/code-intelligence.md)を参照してください。

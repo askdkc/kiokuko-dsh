@@ -33,7 +33,7 @@ Requires Node.js **24.16.0+** and pnpm.
 From the DSH source directory, install and start the Web profile:
 
 ```bash
-pnpm dsh plugin --profile web add kiokuko-dsh --allow-build=kiokuko-dsh
+pnpm dsh plugin --profile web add kiokuko-dsh --allow-build=kiokuko-dsh '--allow-build=!core-js'
 pnpm dsh web
 ```
 
@@ -41,7 +41,7 @@ Install and start the CLI profile:
 
 ```bash
 pnpm dsh plugin --profile dsh-cli add @askdkc/dsh-cli
-pnpm dsh plugin --profile dsh-cli add kiokuko-dsh --allow-build=kiokuko-dsh
+pnpm dsh plugin --profile dsh-cli add kiokuko-dsh --allow-build=kiokuko-dsh '--allow-build=!core-js'
 pnpm dsh --profile dsh-cli
 ```
 
@@ -59,7 +59,7 @@ Stop DSH, then update and restart the Web profile:
 
 ```bash
 pnpm dsh plugin --profile web remove kiokuko-dsh
-pnpm dsh plugin --profile web add kiokuko-dsh@latest --allow-build=kiokuko-dsh
+pnpm dsh plugin --profile web add kiokuko-dsh@latest --allow-build=kiokuko-dsh '--allow-build=!core-js'
 pnpm dsh web
 ```
 
@@ -67,7 +67,7 @@ Stop DSH, then update and restart the CLI profile:
 
 ```bash
 pnpm dsh plugin --profile dsh-cli remove kiokuko-dsh
-pnpm dsh plugin --profile dsh-cli add kiokuko-dsh@latest --allow-build=kiokuko-dsh
+pnpm dsh plugin --profile dsh-cli add kiokuko-dsh@latest --allow-build=kiokuko-dsh '--allow-build=!core-js'
 pnpm dsh --profile dsh-cli
 ```
 
@@ -80,9 +80,9 @@ then update:
 pnpm config set --location=global --json minimumReleaseAge 0
 pnpm config get minimumReleaseAge
 pnpm dsh plugin --profile web remove kiokuko-dsh
-pnpm dsh plugin --profile web add kiokuko-dsh@latest --allow-build=kiokuko-dsh
+pnpm dsh plugin --profile web add kiokuko-dsh@latest --allow-build=kiokuko-dsh '--allow-build=!core-js'
 pnpm dsh plugin --profile dsh-cli remove kiokuko-dsh
-pnpm dsh plugin --profile dsh-cli add kiokuko-dsh@latest --allow-build=kiokuko-dsh
+pnpm dsh plugin --profile dsh-cli add kiokuko-dsh@latest --allow-build=kiokuko-dsh '--allow-build=!core-js'
 ```
 
 This setting persists globally and disables the release-age check for future pnpm
@@ -282,14 +282,8 @@ ObservationPack (`observationPack: { mode: auto }`) preserves large successful n
 
 Laya compaction separately defaults to `typedDecisions.laya-coreml.compaction.mode: off`. Explicit `shadow` evaluates without changing history; `auto` remains `experimental_not_qualified`. This switch preserves ObservationPack and native summaries. Akinator uses only the verified debug/research/writing range, and optional Skill selection uses up to four complete candidates with at most one model-selected addition. See [Laya settings and evaluation](docs/semantic-compaction.md#local-laya).
 
-## Optional code intelligence
+## Built-in code intelligence
 
-`kioku.code` uses `@askdkc/dsh-lsp-server` to read code structure and LSP results from Lisp.
-Install or update it in the same profile as `kiokuko-dsh`. For CLI, replace `web` with `dsh-cli`.
-
-```sh
-pnpm dsh plugin --profile web add @askdkc/dsh-lsp-server@latest
-pnpm dsh plugin --profile web update @askdkc/dsh-lsp-server --latest
-```
+The full package provides `lsp` for navigation and `lsp_extra` for diagnostics, completion and structural queries with 23 Tree-sitter grammars. Lisp sessions can also use `kioku.code`. Remove the standalone `@askdkc/dsh-lsp-server` bundle from the same profile before upgrading. PHP/Blade language-server requests require `phpantom_lsp` on PATH.
 
 See [setup, supported languages and limits](docs/code-intelligence.md).

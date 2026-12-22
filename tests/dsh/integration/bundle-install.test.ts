@@ -72,7 +72,7 @@ test('dsh bundle manifest has one named Kiokuko Cordis row and no default export
     assert.equal(packageManifest.name, 'kiokuko-dsh')
     assert.ok(packageManifest.scripts?.prepare?.trim(), 'source installs must declare a prepare hook')
     assert.ok(packageManifest.files?.includes('scripts/prepare-build.mjs'), 'the prepare helper must ship with the package')
-    assert.deepEqual(Object.keys(packageManifest.exports ?? {}), ['.', './client', './dsh', './core', './harness', './modules/lisp', './package.json', './locale/*.json', './models'])
+    assert.deepEqual(Object.keys(packageManifest.exports ?? {}), ['.', './client', './dsh', './core', './harness', './modules/lisp', './package.json', './locale/*.json', './models', './lsp/*'])
     assert.equal(packageManifest.exports?.['./package.json'], './package.json')
     assert.equal(packageManifest.exports?.['./locale/*.json'], './dist/locale/*.json')
     assert.deepEqual(packageManifest.exports?.['.'], {
@@ -108,8 +108,8 @@ test('dsh bundle manifest has one named Kiokuko Cordis row and no default export
     assert.equal(patch.some(row => row.id === 'session-log-download'), false, 'The bundle must not patch the Web-only exporter')
     assert.equal(patch.find(row => row.id === 'agent-loop')?.disabled, true, 'The bundle must disable the stock factory')
     const inserted = patch.flatMap(row => row.insert ?? [])
-    assert.equal(inserted.length, 3)
-    assert.equal(new Set(inserted.map(row => row.id)).size, 3)
+    assert.equal(inserted.length, 7)
+    assert.equal(new Set(inserted.map(row => row.id)).size, inserted.length)
     const modelRow = inserted.find(row => row.id === 'kiokuko-models'), executionRow = inserted.find(row => row.id === 'kiokuko-dsh')
     const harnessRow = inserted.find(row => row.id === 'kiokuko-harness')
     assert.equal(harnessRow?.name, 'kiokuko-dsh/harness')
@@ -209,6 +209,8 @@ test('dsh installs and removes the packed bundle in an isolated profile', {
       '--profile', 'web', '--dump-config',
     ], env)
     const installedRows = YAML.parseDocument(dumped.stdout).toJS() as Array<Record<string, unknown>>
+    assert.deepEqual(installedRows.filter(row => String(row.name).startsWith('kiokuko-dsh/lsp/') && row.disabled !== true)
+      .map(row => row.id), ['lsp', 'lsp-webstack-provider', 'tool-lsp', 'tool-lsp-extra'])
     assert.equal(installedRows.filter(row => row.id === 'kiokuko-models' && row.name === 'kiokuko-dsh/models' && row.disabled !== true).length, 1)
     assert.equal(installedRows.filter(row => row.id === 'kiokuko-dsh' && row.name === 'kiokuko-dsh' && row.disabled !== true).length, 1)
     assert.equal(installedRows.filter(row => row.id === 'session-log-download'
@@ -223,6 +225,7 @@ test('dsh installs and removes the packed bundle in an isolated profile', {
       '--profile', 'web', '--dump-config',
     ], env)
     const removedRows = YAML.parseDocument(afterRemove.stdout).toJS() as Array<Record<string, unknown>>
+    assert.ok(!removedRows.some(row => String(row.name).startsWith('kiokuko-dsh/lsp/')))
     assert.equal(removedRows.filter(row => row.id === 'kiokuko-models' || row.name === 'kiokuko-dsh/models').length, 0)
     assert.equal(removedRows.filter(row => row.id === 'kiokuko-dsh' || row.name === 'kiokuko-dsh').length, 0)
     assert.equal(removedRows.filter(row => row.id === 'session-log-download'

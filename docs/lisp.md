@@ -671,16 +671,13 @@ preference file or database migration is used.
 
 ## Read-only code intelligence
 
-Persistent `lisp_eval` can use an optional `CodeIntelligenceServiceV1` from
-`@askdkc/dsh-lsp-server`. Kiokuko resolves it in the calling agent's context.
-The provider owns Tree-sitter, grammars, source snapshots, coordinates, and LSP
-processes. Kiokuko does not install them or fall back to generic LSP tools.
-Core alone has no code-intelligence runtime dependency.
+The full package registers `CodeIntelligenceServiceV1` from
+`@askdkc/dsh-lsp-server` for persistent `lisp_eval`. Kiokuko resolves the
+service in the calling agent's context. The provider owns Tree-sitter,
+grammars, snapshots, coordinates and LSP processes. The separately configured
+core and Lisp modules omit the provider runtime. See the [setup guide](code-intelligence.md).
 
-The released `@askdkc/dsh-lsp-server` v0.1.14 provides V1. Follow the
-[installation guide](code-intelligence.md); the local patch is only a historical
-test fixture. `kiokuko-dsh` checks the service contract and capabilities at runtime,
-not just the package version. Missing providers, grammars and unready language
+Missing providers, grammars and unready language
 servers return explicit outcomes without blocking ordinary Lisp APIs.
 Node must satisfy `kiokuko-dsh`'s `>=24.16.0` requirement.
 
@@ -745,8 +742,7 @@ Model presentation remains capped at 16 KiB and retains code outcome metadata;
 use bounded `lisp_inspect` pages for saved detail. Aggregate counts and chosen spans
 inside Lisp; returning full outlines can increase output instead of reducing it.
 
-The local prerequisite currently supports JavaScript/JSX/TypeScript/TSX. Its
-checkout metadata read must be allowed by the scoped host filesystem. Linked Git
+The provider’s checkout metadata read must be allowed by the scoped host filesystem. Linked Git
 worktrees whose metadata is outside that scope return
 `unavailable` rather than read through another filesystem. This condition is
 reported independently from grammar and language-server readiness.

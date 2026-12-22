@@ -42,7 +42,7 @@ Node.js **24.16.0 이상**과 pnpm이 필요합니다.
 DSH 소스 디렉터리에서 Web 버전을 처음 설치하고 시작합니다.
 
 ```bash
-pnpm dsh plugin --profile web add kiokuko-dsh
+pnpm dsh plugin --profile web add kiokuko-dsh --allow-build=kiokuko-dsh '--allow-build=!core-js'
 pnpm dsh web
 ```
 
@@ -50,7 +50,7 @@ CLI 버전을 처음 설치하고 시작합니다.
 
 ```bash
 pnpm dsh plugin --profile dsh-cli add @askdkc/dsh-cli
-pnpm dsh plugin --profile dsh-cli add kiokuko-dsh
+pnpm dsh plugin --profile dsh-cli add kiokuko-dsh --allow-build=kiokuko-dsh '--allow-build=!core-js'
 pnpm dsh --profile dsh-cli
 ```
 
@@ -75,7 +75,7 @@ DSH를 종료한 뒤 Web 버전을 업데이트하고 다시 시작합니다.
 
 ```bash
 pnpm dsh plugin --profile web remove kiokuko-dsh
-pnpm dsh plugin --profile web add kiokuko-dsh@latest
+pnpm dsh plugin --profile web add kiokuko-dsh@latest --allow-build=kiokuko-dsh '--allow-build=!core-js'
 pnpm dsh web
 ```
 
@@ -83,7 +83,7 @@ DSH를 종료한 뒤 CLI 버전을 업데이트하고 다시 시작합니다.
 
 ```bash
 pnpm dsh plugin --profile dsh-cli remove kiokuko-dsh
-pnpm dsh plugin --profile dsh-cli add kiokuko-dsh@latest
+pnpm dsh plugin --profile dsh-cli add kiokuko-dsh@latest --allow-build=kiokuko-dsh '--allow-build=!core-js'
 pnpm dsh --profile dsh-cli
 ```
 
@@ -96,9 +96,9 @@ pnpm dsh --profile dsh-cli
 pnpm config set --location=global --json minimumReleaseAge 0
 pnpm config get minimumReleaseAge
 pnpm dsh plugin --profile web remove kiokuko-dsh
-pnpm dsh plugin --profile web add kiokuko-dsh@latest
+pnpm dsh plugin --profile web add kiokuko-dsh@latest --allow-build=kiokuko-dsh '--allow-build=!core-js'
 pnpm dsh plugin --profile dsh-cli remove kiokuko-dsh
-pnpm dsh plugin --profile dsh-cli add kiokuko-dsh@latest
+pnpm dsh plugin --profile dsh-cli add kiokuko-dsh@latest --allow-build=kiokuko-dsh '--allow-build=!core-js'
 ```
 
 이 설정은 전역으로 저장되며 이후 pnpm 설치와 업데이트에서도 공개 후 대기 기간 검사를
@@ -258,15 +258,9 @@ ObservationPack(`observationPack: { mode: auto }`)은 성공한 대형 기본 �
 
 Laya 압축의 별도 기본값은 `typedDecisions.laya-coreml.compaction.mode: off`입니다. 명시적인 `shadow`는 기록을 변경하지 않고 평가하며, `auto`는 여전히 `experimental_not_qualified` 상태입니다. 이 설정은 ObservationPack과 기본 요약의 기존 동작을 유지합니다. Akinator는 검증된 debug/research/writing 범위만 사용하며, 선택적 Skill 선택은 설명이 완전한 후보를 최대 네 개 사용하고 모델이 추가로 고르는 Skill은 최대 한 개입니다. [Laya 설정 및 평가](docs/semantic-compaction.md#local-laya)를 참고하세요.
 
-## 선택적 코드 분석
+## 내장 코드 분석
 
-`kioku.code`는 `@askdkc/dsh-lsp-server`를 통해 Lisp에서 코드 구조와 읽기 전용 LSP 결과를 가져옵니다.
-`kiokuko-dsh`와 같은 프로필에 설치하거나 업데이트하세요. CLI에서는 `web`을 `dsh-cli`로 바꾸세요.
-
-```sh
-pnpm dsh plugin --profile web add @askdkc/dsh-lsp-server@latest
-pnpm dsh plugin --profile web update @askdkc/dsh-lsp-server --latest
-```
+기본 패키지는 `lsp`로 코드 탐색을, `lsp_extra`로 진단, 자동 완성 및 Tree-sitter 문법 23종을 이용한 구조 분석을 지원합니다. Lisp에서는 `kioku.code`도 사용할 수 있습니다. 업데이트 전에 같은 프로필에서 별도 설치한 `@askdkc/dsh-lsp-server`를 제거하세요. PHP/Blade 언어 서버를 사용하려면 PATH에 `phpantom_lsp`가 있어야 합니다.
 
 [설정, 지원 언어 및 제한](docs/code-intelligence.md)을 참고하세요.
 

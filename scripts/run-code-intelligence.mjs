@@ -24,7 +24,7 @@ async function verifyConsumer(packed) {
    await run(process.execPath,['scripts/install-code-profile.mjs'])
    await run(process.execPath,['scripts/verify-code-types.mjs',join(root,'.artifacts/code-intelligence/profile/node_modules/kiokuko-dsh/dist/dsh/lisp/code-intelligence-provider.d.ts')])
    await run(process.execPath,['scripts/verify-code-profile.mjs'])
-   entry=join(root,'.artifacts/code-intelligence/profile/node_modules/@askdkc/dsh-lsp-server/lib/provider.js')
+   entry=join(root,'.artifacts/code-intelligence/profile/node_modules/kiokuko-dsh/dsh/lsp/provider.js')
    lispEntry=join(root,'.artifacts/code-intelligence/profile/node_modules/kiokuko-dsh/dist/dsh/lisp/surface.js')
   }
   const nativeEnvironment=codeRuntimeEnvironment(root,packed,selected)

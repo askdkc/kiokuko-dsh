@@ -13,6 +13,15 @@ Lisp adds composable tools in isolated workers. Project effects use the host too
 Omitted managed Skills are preserved on disk. Configured startup rejects unsafe
 Skill collisions before mounting its runtime; it does not rewrite `AGENTS.md`.
 
+## Code intelligence
+
+The full bundle reads workspace files and checkout metadata through DSH.
+Navigation, completion and diagnostics can start local TypeScript, Svelte,
+HTML, CSS, Tailwind or PHPantom processes. Language servers may load project
+configuration and plugins. Use trusted projects and server executables.
+The tools expose read-only requests and retain the protected Lisp restrictions.
+[Server configuration and limits](docs/code-intelligence.md)
+
 ## Local data
 
 - Reads configured Kiokuko SQLite state, registered project roots, and

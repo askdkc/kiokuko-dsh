@@ -30,7 +30,6 @@ for (const { expectedPackageVersion, mismatch, historical = false } of versions)
       await cp(join(root, 'scripts', file), join(fixture, 'scripts', file))
     }
     await json(join(fixture, 'package.json'), { name: packageMetadata.name, version: expectedPackageVersion })
-    await json(join(fixture, '.artifacts/code-intelligence/dsh-lsp-server/package.json'), { name: '@askdkc/dsh-lsp-server', version: '1.2.3' })
     // Selected host labels deliberately differ from the historical regression fixture.
     for (const [name, version] of [['dsh', '0.3.0'], ['cordis', '4.1.0']] as const) {
       await json(join(fixture, 'tests/fixtures/dsh-runtime/node_modules/@deepseek-ai', name, 'package.json'), { name: `@deepseek-ai/${name}`, version })
@@ -91,10 +90,12 @@ if (args[0] === 'pack') {
       return
     }
     const result = await execute()
-    assert.ok(result.stdout.includes('Installed packed provider and Kiokuko'))
+    assert.ok(result.stdout.includes('Installed packed Kiokuko with bundled LSP'))
     const installed = JSON.parse(await readFile(join(fixture, '.artifacts/code-intelligence/profile/node_modules', packageMetadata.name, 'package.json'), 'utf8'))
     assert.equal(installed.version, expectedPackageVersion)
     const profile = JSON.parse(await readFile(join(fixture, '.artifacts/code-intelligence/profile/package.json'), 'utf8'))
+    assert.deepEqual(profile.dsh.profile.bundles, ['kiokuko-dsh'])
+    assert.equal(profile.dependencies['@askdkc/dsh-lsp-server'], undefined)
     assert.equal(profile.dependencies['@deepseek-ai/dsh'], historical ? '0.2.1-alpha.2' : undefined, 'current source is staged rather than reconstructed from registry labels')
     assert.equal(profile.dependencies['@askdkc/dsh-cli'], historical ? '0.14.4' : undefined, 'current source cannot inject a different CLI')
     if (!historical) assert.equal(
@@ -102,7 +103,7 @@ if (args[0] === 'pack') {
       await realpath(join(official, 'apps/cli')),
     )
     const commands = (await readFile(log, 'utf8')).trim().split('\n').map(line => JSON.parse(line))
-    assert.deepEqual(commands.map(args => args[0]), ['pack', 'pack', 'install'])
+    assert.deepEqual(commands.map(args => args[0]), ['pack', 'install'])
     assert.ok(commands.every(args => args.includes('--ignore-scripts')))
   } finally {
     await rm(fixture, { recursive: true, force: true })

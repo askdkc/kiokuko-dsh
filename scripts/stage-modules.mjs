@@ -38,6 +38,9 @@ async function graph(entry, feature) {
     }
     for (const imported of parsed.importedFiles) {
       const specifier = imported.fileName
+      // The optional Lisp artifact ships its own V1 declaration. Only the
+      // full Cordis patch imports the language-server runtime.
+      if (specifier === '@askdkc/dsh-lsp-server/code-intelligence-contracts') continue
       if (specifier.startsWith('.')) {
         const path = relative(root, resolve(root, dirname(file), specifier)).replace(/\.m?js$/, specifier.endsWith('.mjs') ? '.d.mts' : '.d.ts')
         if (path.startsWith('../')) throw new Error(`Declaration escapes package: ${path}`)

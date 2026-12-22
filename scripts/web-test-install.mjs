@@ -8,5 +8,5 @@ export function webTarballInstallArgs(archive, dshHome) {
   const profile = join(realpathSync(dirname(home)), basename(home), 'profiles', 'web')
   const tarball = realpathSync(archive)
   const reference = relative(profile, tarball).split(sep).join('/')
-  return ['plugin', '--profile', 'web', 'add', tarball, `--allow-build=kiokuko-dsh@file:${reference}`]
+  return ['plugin', '--profile', 'web', 'add', tarball, `--allow-build=kiokuko-dsh@file:${reference}`, '--allow-build=!core-js']
 }

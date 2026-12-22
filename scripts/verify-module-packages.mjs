@@ -90,6 +90,8 @@ try {
   const coreFiles = new Set(packed.core.files.map(file => file.path))
   for (const path of ['migrations/032_memory_evidence.sql', 'migrations/033_memory_forgetting.sql', 'dist/memory/evidence.js', 'dist/memory/explain.js', 'dist/memory/forget.js', 'dist/memory/forgotten.js', 'docs/memory-evidence.md']) assert.ok(coreFiles.has(path), `Missing memory lifecycle core asset: ${path}`)
   assert.ok(coreFiles.has('migrations/031_dsh_lisp_hot_tools.sql'), 'Missing hot-tool catalog migration')
+  for (const artifact of [report.artifacts.core, report.artifacts.lisp])
+    assert.ok(!('@askdkc/dsh-lsp-server' in artifact.dependencies), 'Only the full suite installs LSP')
   for (const path of ['dist/dsh/lisp/code-intelligence.js', 'dist/dsh/lisp/code-intelligence-provider.d.ts'])
     assert.ok(packed.lisp.files.some(file => file.path === path), `Missing code-intelligence Lisp asset: ${path}`)
   await command(process.execPath,[join(root,'scripts/verify-code-types.mjs'),join(packed.lisp.directory,'dist/dsh/lisp/code-intelligence-provider.d.ts')],root)

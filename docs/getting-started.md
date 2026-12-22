@@ -12,7 +12,7 @@ Use current official DeepSeek Harness and Node.js 24.16.0 or newer. Compatibilit
 From a DeepSeek Harness checkout:
 
 ```bash
-pnpm dsh plugin --profile web add kiokuko-dsh --allow-build=kiokuko-dsh
+pnpm dsh plugin --profile web add kiokuko-dsh --allow-build=kiokuko-dsh '--allow-build=!core-js'
 pnpm dsh --profile web --dump-config
 ```
 
@@ -20,7 +20,7 @@ For the dsh-cli terminal UI, use the separate `dsh-cli` profile:
 
 ```bash
 pnpm dsh plugin --profile dsh-cli add @askdkc/dsh-cli
-pnpm dsh plugin --profile dsh-cli add kiokuko-dsh --allow-build=kiokuko-dsh
+pnpm dsh plugin --profile dsh-cli add kiokuko-dsh --allow-build=kiokuko-dsh '--allow-build=!core-js'
 pnpm dsh --profile dsh-cli
 ```
 
@@ -29,7 +29,7 @@ Skip the first command when the UI bundle is already installed. For later Kiokuk
 To install directly from GitHub, run this from a DeepSeek Harness checkout:
 
 ```bash
-pnpm dsh plugin --profile web add github:askdkc/kiokuko-dsh
+pnpm dsh plugin --profile web add github:askdkc/kiokuko-dsh '--allow-build=!core-js'
 pnpm dsh --profile web --dump-config
 ```
 
@@ -44,7 +44,7 @@ Then, from a DeepSeek Harness checkout, install the built path with the
 installed `dsh` launcher:
 
 ```bash
-dsh plugin --profile web add /absolute/path/to/kiokuko-dsh
+dsh plugin --profile web add /absolute/path/to/kiokuko-dsh '--allow-build=!core-js'
 ```
 
 ## Use

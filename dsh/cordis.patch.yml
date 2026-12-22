@@ -21,3 +21,32 @@
     - id: kiokuko-harness
       name: 'kiokuko-dsh/harness'
       inject: [agents, sessions, llm, systemPrompt, tools, sessionProjections, sessionPersistence]
+    # Keep the upstream row IDs so profile-level server and limit settings still apply.
+    - id: lsp
+      name: 'kiokuko-dsh/lsp/lsp'
+
+    - id: lsp-webstack-provider
+      name: 'kiokuko-dsh/lsp/provider'
+      config:
+        missingServerPolicy: warn
+        servers:
+          phpantom:
+            enabled: true
+            mode: path
+            command: phpantom_lsp
+            args: ['--stdio']
+
+    - id: tool-lsp
+      name: 'kiokuko-dsh/lsp/tool-lsp'
+      config:
+        maxLocations: 200
+        maxResultChars: 32000
+        timeoutMs: 60000
+
+    - id: tool-lsp-extra
+      name: 'kiokuko-dsh/lsp/extra-tool'
+      config:
+        maxDiagnostics: 200
+        maxCompletions: 100
+        maxResultChars: 32000
+        timeoutMs: 60000
