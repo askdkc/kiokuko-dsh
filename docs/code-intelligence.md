@@ -72,8 +72,24 @@ The full package's install script downloads [PHPantom 1.1.0](https://github.com/
 for macOS, Linux (glibc) and Windows on arm64 and x64. It verifies the archive
 and executable against pinned SHA-256 hashes and checks `--version`. The executable
 stays under `.phpantom/` in the package. No profile patch or global installation
-is needed. The provider uses the absolute path even though status reports
-`source: path`.
+is needed.
+
+Run `lsp_extra` with `{"operation":"status"}` and find `id: phpantom` in
+`servers`. The provider selects the command at startup. The status reports
+where it came from and whether Kiokuko verified the executable.
+
+| `source` | Selected command | `integrity` |
+| --- | --- | --- |
+| `managed` | Kiokuko's copy under `.phpantom/` | `sha256-verified` and `version: "1.1.0"` when the check passes |
+| `path` | The default `phpantom_lsp` on PATH | `unverified` |
+| `custom` | A profile override for the command or its PATH | `unverified` |
+
+Each status request checks the managed file's executable permission and
+SHA-256 again. If the check fails, `source` stays `managed`, `integrity` changes
+to `failed` and the version is omitted. `available` only indicates whether the
+host can resolve the command. Reinstall the managed copy and restart DSH
+before using it again. The separate `lsp:doctor` CLI reports the upstream
+launch mode (`path` for all three cases).
 
 If scripts are blocked, installation is offline or the binary cannot run,
 the provider looks for `phpantom_lsp` on PATH. Other servers and PHP syntax

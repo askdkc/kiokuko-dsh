@@ -25,13 +25,29 @@ export async function validBinary(path) {
 
 // The upstream provider accepts absolute commands in path mode. Leave validation
 // and explicit overrides to it, including a profile's own PATH.
-export async function withPhpantom(config = {}) {
+export async function resolvePhpantom(config = {}) {
   const php = config?.servers?.phpantom
   const record = value => typeof value === 'object' && value !== null && !Array.isArray(value)
+  if (php?.env?.PATH !== undefined || (php?.command !== undefined && php.command !== 'phpantom_lsp')) {
+    return { config, source: 'custom' }
+  }
   if (!target || !record(config) || (config.servers !== undefined && !record(config.servers))
-    || (php !== undefined && !record(php)) || php?.enabled === false || php?.env?.PATH !== undefined
-    || (php?.command !== undefined && php.command !== 'phpantom_lsp')) return config
+    || (php !== undefined && !record(php)) || php?.enabled === false || !await validBinary(binary)) {
+    return { config, source: 'path' }
+  }
 
-  if (!await validBinary(binary)) return config
-  return { ...config, servers: { ...config.servers, phpantom: { ...php, command: binary } } }
+  return {
+    config: { ...config, servers: { ...config.servers, phpantom: { ...php, command: binary } } },
+    source: 'managed',
+  }
+}
+
+export async function withPhpantom(config) {
+  return (await resolvePhpantom(config)).config
+}
+
+export async function phpantomStatus(source) {
+  if (source !== 'managed') return { source, integrity: 'unverified' }
+  if (!await validBinary(binary)) return { source, integrity: 'failed' }
+  return { source, version, integrity: 'sha256-verified' }
 }

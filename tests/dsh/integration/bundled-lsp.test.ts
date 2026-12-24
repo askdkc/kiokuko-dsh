@@ -75,9 +75,17 @@ test('native Kiokuko agent can navigate, diagnose and inspect snapshots without 
     const status = await call({ operation: 'status' })
     assert.equal(status.codeIntelligence.parsers.length, 24) // 23 grammars plus Svelte script regions
     assert.ok(status.codeIntelligence.parsers.every((parser: { available: boolean }) => parser.available))
-    assert.ok(status.servers.some((server: { id: string; available: boolean }) => server.id === 'typescript' && server.available))
+    const typescript = status.servers.find((server: { id: string }) => server.id === 'typescript')
+    assert.equal(typescript.available, true)
+    assert.equal(typescript.source, 'bundled')
+    assert.equal('integrity' in typescript, false)
     const php = status.servers.find((server: { id: string }) => server.id === 'phpantom')
     assert.equal(php.enabled, true)
+    const { binary, validBinary, version } = await load('kiokuko-dsh/lsp/phpantom')
+    const managed = await validBinary(binary)
+    assert.equal(php.source, managed ? 'managed' : 'path')
+    assert.equal(php.integrity, managed ? 'sha256-verified' : 'unverified')
+    assert.equal(php.version, managed ? version : undefined)
     if (process.env.KIOKUKO_REQUIRE_PHPANTOM === '1' || php.available) {
       assert.equal(php.available, true, 'full install should supply PHPantom')
       await writeFile(join(workspace, 'example.php'), '<?php\nfunction greetUser(): int { return 1; }\ngreetUser();\n')

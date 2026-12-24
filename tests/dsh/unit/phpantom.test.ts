@@ -45,12 +45,15 @@ test('full install rejects corrupt downloads, recovers and respects PHPantom ove
   const run = (archive: string, ...args: string[]) => spawnSync(process.execPath,
     ['--import', './fetch.mjs', installer, ...args],
     { cwd, env: { ...process.env, ARCHIVE: archive, npm_config_offline: 'false' }, encoding: 'utf8' })
-  const { binary, withPhpantom } = await import(pathToFileURL(join(cwd, 'dsh/lsp/phpantom.js')).href)
+  const { binary, withPhpantom, resolvePhpantom, phpantomStatus } =
+    await import(pathToFileURL(join(cwd, 'dsh/lsp/phpantom.js')).href)
   const failed = run('package.json', '--optional')
   assert.equal(failed.status, 0)
   assert.match(failed.stderr, /archive SHA-256 mismatch/)
   assert.deepEqual(await readdir(dirname(binary)), [])
   assert.deepEqual(await withPhpantom({}), {})
+  const fallback = await resolvePhpantom({})
+  assert.deepEqual(await phpantomStatus(fallback.source), { source: 'path', integrity: 'unverified' })
   assert.equal(run('package.json').status, 1)
 
   const installed = run('fixture.tar.gz')
@@ -58,14 +61,24 @@ test('full install rejects corrupt downloads, recovers and respects PHPantom ove
   assert.equal(run('missing').status, 0, 'reuse a verified install without fetching')
   const phpantom = { command: 'phpantom_lsp', args: ['--stdio'] }
   const config = { servers: { phpantom, typescript: { enabled: false } } }
-  const resolved = await withPhpantom(config)
+  const { config: resolved, source } = await resolvePhpantom(config)
   assert.deepEqual(resolved.servers.phpantom, { command: binary, args: ['--stdio'] })
   assert.equal(resolved.servers.typescript, config.servers.typescript)
   assert.equal(phpantom.command, 'phpantom_lsp')
-  for (const override of [{ enabled: false }, { command: '/custom/php' }, { env: { PATH: '/custom' } }]) {
+  assert.deepEqual(await phpantomStatus(source), { source: 'managed', integrity: 'sha256-verified', version: release.version })
+  // Installing a binary does not switch an already configured PATH provider.
+  assert.deepEqual(await phpantomStatus(fallback.source), { source: 'path', integrity: 'unverified' })
+  const disabled = { servers: { phpantom: { enabled: false } } }
+  assert.equal(await withPhpantom(disabled), disabled)
+  assert.equal((await resolvePhpantom(disabled)).source, 'path')
+  for (const override of [{ command: '/custom/php' }, { command: binary }, { env: { PATH: '/custom' } }]) {
     const custom = { servers: { phpantom: override } }
-    assert.equal(await withPhpantom(custom), custom)
+    const selection = await resolvePhpantom(custom)
+    assert.equal(selection.config, custom)
+    assert.deepEqual(await phpantomStatus(selection.source), { source: 'custom', integrity: 'unverified' })
   }
   await writeFile(binary, 'corrupt')
+  assert.deepEqual(await phpantomStatus(source), { source: 'managed', integrity: 'failed' })
+  assert.equal((await resolvePhpantom(config)).source, 'path')
   assert.equal(await withPhpantom(config), config)
 })
