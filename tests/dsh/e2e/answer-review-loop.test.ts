@@ -20,14 +20,16 @@ import { serveLaya, layaV1Reply } from '../helpers/laya.js'
 
 const packageRoot = process.env.KIOKUKO_DSH_PACKAGE_ROOT
 if (process.env.KIOKUKO_REQUIRE_DSH_NATIVE === '1' && !packageRoot) throw new Error('Answer review coverage requires the pinned native DSH package runtime')
-for (const host of ['full', 'core'] as const) for (const scenario of ['finding','tool-evidence','oversized-log','paired-candidate','paired-shadow','no-finding','unavailable','off','superseded','queued-superseded','claimed-superseded','cancelled'] as const) test(`native ${host}: answer review ${scenario}`, {
+for (const host of ['full', 'core'] as const) for (const scenario of ['finding','tool-evidence','build-only','oversized-log','paired-candidate','paired-shadow','no-finding','unavailable','off','superseded','queued-superseded','claimed-superseded','cancelled'] as const) test(`native ${host}: answer review ${scenario}`, {
   skip: !packageRoot ? 'requires pinned native DSH package runtime' : false, timeout: 30000,
 }, async t => {
   const paired = scenario === 'paired-candidate' || scenario === 'paired-shadow'
   const newRequest = scenario === 'superseded' || scenario === 'queued-superseded' || scenario === 'claimed-superseded'
-  const originalRequest = 'Look up the sum of two plus two using verify_sum. Explain the result.'
+  const buildOnly = scenario === 'build-only'
+  const toolName = buildOnly ? 'build_status' : 'verify_sum'
+  const originalRequest = buildOnly ? 'Check the build status and report what was verified.' : 'Look up the sum of two plus two using verify_sum. Explain the result.'
   const followupRequest = 'Research addition using verify_sum.'
-  const correction = scenario === 'finding' || scenario === 'tool-evidence' || scenario === 'oversized-log' || scenario === 'paired-candidate'
+  const correction = buildOnly || scenario === 'finding' || scenario === 'tool-evidence' || scenario === 'oversized-log' || scenario === 'paired-candidate'
   const [cordis,llm,session,projection,prompt,tools,agents,loop,skills] = await Promise.all(
     ['cordis','dsh-llm','dsh-session','dsh-session-projection','dsh-system-prompt','dsh-tools','dsh-agent','dsh-agent-loop','dsh-skill']
       .map(name => import((['agent-loop','dsh-agent-loop'].includes(name) ? new URL("../helpers/kiokuko-driver.mjs",import.meta.url).href : pathToFileURL(join(packageRoot!,'@deepseek-ai',name,'lib/index.js')).href))))
@@ -48,7 +50,8 @@ for (const host of ['full', 'core'] as const) for (const scenario of ['finding',
     if (id === 'request-relation') return 'new'
     if (id === 'request-action') return 'research'
     if (id.startsWith('grounding:')) return 'contradicted'
-    if (id === 'request_fit') { reviewCalls++; onReview?.(); onReview = undefined; return paired || scenario === 'no-finding' || reviewCalls > 1 ? 'satisfied' : 'finding' }
+    if (buildOnly && id === 'verification') return 'finding'
+    if (id === 'request_fit') { reviewCalls++; onReview?.(); onReview = undefined; return buildOnly || paired || scenario === 'no-finding' || reviewCalls > 1 ? 'satisfied' : 'finding' }
     return choices.includes('abstain') ? 'abstain' : choices[0]!
   })})
   try {
@@ -89,7 +92,7 @@ if (request.questions[0]?.id.startsWith('task-startup:')) return answerTaskStart
         assert.equal(check.prepare('SELECT COUNT(*) AS n FROM ledger_runs').get()!.n,number,'each human request owns its own admitted work')
         assert.equal(check.prepare("SELECT COUNT(*) AS n FROM ledger_runs WHERE status='active'").get()!.n,1)
       } finally { check.close() }
-      return mock.toolCallResponse(number===1?'check':'check-followup','verify_sum',{})
+      return mock.toolCallResponse(number===1?'check':'check-followup',toolName,{})
     }
     let expectedRequests = newRequest ? 5 : correction ? (scenario==='paired-candidate'?5:4) : 3
     const script: any[] = [
@@ -103,7 +106,7 @@ if (request.questions[0]?.id.startsWith('task-startup:')) return answerTaskStart
         return interpretedPreparation(mock,'prepare-1','new','research','research')(request)
       },
       verifyWork(1),
-      mock.textResponse(paired ? 'The answer is five. [tool-call:check]' : 'The answer is five.'),
+      mock.textResponse(buildOnly ? 'Build and tests passed.' : paired ? 'The answer is five. [tool-call:check]' : 'The answer is five.'),
     ]
     if(newRequest) script.push((request: any) => {
       const check = openConnection(databasePath)
@@ -132,13 +135,13 @@ if (request.questions[0]?.id.startsWith('task-startup:')) return answerTaskStart
         assert.equal(toolCalls,1,'denied correction produces no effect')
         return mock.textResponse('Correction: the answer is four.')
       })
-      else script.push(mock.textResponse('Correction: the answer is four.'))
+      else script.push(mock.textResponse(buildOnly ? 'Build passed. Tests were not run.' : 'Correction: the answer is four.'))
     }
     const model = new mock.MockAdapter(script)
     ctx.llm.registerAdapter(['ordinary'],model)
     // This fixture only returns a constant observation; mark its native effect contract read-only.
-    const toolOutput = scenario === 'oversized-log' ? 'build log\n'.repeat(30000) : 'Verified sum: four'
-    ctx.tools.register({[CODING_READ_ONLY]:true,name:'verify_sum',description:'Return a known sum.',parameters:{type:'object',properties:{}},output:{schema:{type:'string'},render:(_args:unknown,value:string)=>[{type:'text',text:value}]},execute:async()=>{toolCalls++;return toolOutput}})
+    const toolOutput = buildOnly ? 'Success. Tests not run.' : scenario === 'oversized-log' ? 'build log\n'.repeat(30000) : 'Verified sum: four'
+    ctx.tools.register({[CODING_READ_ONLY]:true,name:toolName,description:buildOnly ? 'Read the build status.' : 'Return a known sum.',parameters:{type:'object',properties:{}},output:{schema:{type:'string'},render:(_args:unknown,value:string)=>[{type:'text',text:value}]},execute:async()=>{toolCalls++;return toolOutput}})
     const agent = (await ctx.agents.create({sessionId:session.SessionId(`answer-${host}`),agentOptions:{provider:'ordinary',model:'mock'},meta:{cwd:root}})).agent
     if (scenario === 'superseded') onReview = () => queueMicrotask(() => agent.followup(llm.createUserMessage({content:[{type:'text',text:followupRequest}],source:{kind:'user'}})))
     if (scenario === 'queued-superseded' || scenario === 'claimed-superseded') {
@@ -178,7 +181,16 @@ if (request.questions[0]?.id.startsWith('task-startup:')) return answerTaskStart
       assert.equal(db.prepare('SELECT COUNT(*) AS n FROM dsh_memory_finalizations').get()!.n,0,'answer correction cannot automatically schedule derived memory')
       if(expectedRequests>=2) assert.equal(model.requests.at(-1).provider,model.requests[0].provider);if(expectedRequests>=2) assert.equal(model.requests.at(-1).model,model.requests[0].model)
       const answers=agent.session.snapshotEvents().filter((event:any)=>event.type==='assistant/message' && event.data.message.content.some((b:any)=>b.type==='text'))
-      assert.equal(answers.length,newRequest || correction ? 2 : 1);assert.match(JSON.stringify(answers[0]),/five/)
+      assert.equal(answers.length,newRequest || correction ? 2 : 1)
+      if (buildOnly) {
+        assert.match(JSON.stringify(answers[0]), /Build and tests passed/)
+        assert.match(JSON.stringify(answers[1]), /Tests were not run/)
+        assert.equal(rows[0]!.findings_json, '["verification"]')
+        const check = reviewInputs[0].evidence.find((item: any) => item.result.toolCallId === 'check')
+        assert.equal(check.calls[0].name, 'build_status')
+        assert.match(JSON.stringify(check.result), /Tests not run/)
+        assert.match(JSON.stringify(model.requests.at(-1).messages), /build success does not prove tests passed/)
+      } else assert.match(JSON.stringify(answers[0]), /five/)
       assert.equal(toolCalls,newRequest?2:1,'only independently requested work executes tools: '+JSON.stringify(agent.session.snapshotEvents().filter((event:any)=>event.type==='tool/result').map((event:any)=>event.data)))
       if(scenario==='finding' || scenario==='tool-evidence') assert.match(JSON.stringify(model.requests.at(-1).messages),/unverified suggestions/)
       if(newRequest) for(const request of model.requests.slice(3)) assert.doesNotMatch(JSON.stringify(request.messages),/unverified suggestions/)

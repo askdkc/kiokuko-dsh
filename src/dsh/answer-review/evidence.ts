@@ -3,6 +3,34 @@ import { findSecretInValue } from '../../memory/secrets.js'
 import { DECISION_BYTES } from '../decisions/contracts.js'
 import { answerReviewQuestions, ANSWER_REVIEW_POLICY, type ReviewEvent } from './contracts.js'
 
+/** Keep the operation identity, never copy raw call arguments into the base review. */
+function toolEvidence(events: readonly ReviewEvent[], answerSeq: number) {
+  const calls = new Map<string, ReviewEvent | null>()
+  for (const event of events) {
+    if (event.type !== 'tool/call' || event.seq >= answerSeq) continue
+    const id = event.data?.callId
+    if (typeof id === 'string' && id) calls.set(id, calls.has(id) ? null : event)
+  }
+  return events.filter(event => event.type === 'tool/result' && event.seq < answerSeq).map(event => {
+    const message = event.data?.message, blocks = message?.content
+    if (!Array.isArray(blocks) || !blocks.length) throw new Error('Unbound tool evidence')
+    const legacy = blocks.every(block => block.type === 'tool-result'
+      && (message.source?.callId === undefined || message.source.callId === block.toolCallId))
+    const current = message.role === 'tool' && message.source?.kind === 'tool'
+      && message.toolCallId === message.source.callId
+      && blocks.every(block => block.type === 'text' && typeof block.text === 'string')
+    if (!legacy && !current) throw new Error('Unbound tool evidence')
+    const ids = legacy ? [...new Set<string>(blocks.map(block => block.toolCallId))] : [message.toolCallId]
+    const references = ids.map(callId => {
+      const call = calls.get(callId)
+      if (!call || call.seq >= event.seq) throw new Error('Unbound tool evidence')
+      const name = call.data.name
+      return { seq: call.seq, callId, ...(typeof name === 'string' ? { name } : {}) }
+    })
+    return { seq: event.seq, calls: references, result: message }
+  })
+}
+
 /** Consume only host-committed events in the bound native turn. Never shorten a candidate. */
 export function answerReviewInput(task: string, events: readonly ReviewEvent[], turn: number, startSeq: number) {
   const owned = events.filter(event => Number.isSafeInteger(event.seq) && event.seq >= startSeq && event.data?.turn === turn)
@@ -13,17 +41,7 @@ export function answerReviewInput(task: string, events: readonly ReviewEvent[], 
   if (!candidate || !Array.isArray(content) || content.some(block => block.type !== 'text' && block.type !== 'reasoning')) return { skipped: 'no_text_answer' } as const
   const answer = content.filter(block => block.type === 'text').map(block => block.text).join('\n')
   if (!answer.trim()) return { skipped: 'no_text_answer' } as const
-  const calls = new Set(owned.filter(event => event.type === 'tool/call' && event.seq < candidate.seq).map(event => event.data?.callId))
-  const evidence = owned.filter(event => event.type === 'tool/result' && event.seq < candidate.seq).map(event => {
-    const message = event.data?.message, blocks = message?.content
-    const legacy = Array.isArray(blocks) && blocks.length > 0 && blocks.every(block => block.type === 'tool-result'
-      && calls.has(block.toolCallId) && (message.source?.callId === undefined || message.source?.callId === block.toolCallId))
-    const current = message?.role === 'tool' && message?.source?.kind === 'tool'
-      && message.toolCallId === message.source.callId && calls.has(message.toolCallId)
-      && Array.isArray(blocks) && blocks.length > 0 && blocks.every(block => block.type === 'text' && typeof block.text === 'string')
-    if (!legacy && !current) throw new Error('Unbound tool evidence')
-    return { seq: event.seq, result: message }
-  })
+  const evidence = toolEvidence(owned, candidate.seq)
   const evidenceDimensions = ['grounding', 'verification']
   const state = { policy: ANSWER_REVIEW_POLICY, task, answer, evidence, unassessed: evidence.length ? [] : evidenceDimensions,
     evidenceScope: 'Only host-committed tool results in this native turn; absence is not proof of failure.' }

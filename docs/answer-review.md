@@ -14,7 +14,9 @@ answerReview:
 
 依頼との一致、ホストが記録したツール結果との矛盾、実行・検証結果の誇張を、それぞれ `satisfied / finding / not_applicable / abstain` で判定します。総合点は付けません。必要な根拠がない項目はホスト側でも評価不能として扱い、指摘には採用しません。
 
-入力は現在の依頼、表示された回答の全文、同じrunの現在のnative turnに属するツール結果です。別タスク・別セッションの履歴は渡しません。評価用JSONが256 KiBを超えた場合はツール結果をすべて外し、依頼と回答の全文で `request_fit` だけを評価します。`grounding` と `verification` は評価不能として扱い、引用されたツール結果の個別照合も省略します。それでも上限を超える場合は評価をスキップします。除外するツール結果も機密情報の検査対象です。機密情報を検出した場合は評価用入力を送信しません。
+入力は現在の依頼、表示された回答の全文、同じrunの現在のnative turnに属するツール結果です。別タスク・別セッションの履歴は渡しません。通常の評価では、各結果の `calls` に呼び出しのイベント番号、ID、記録があればツール名を添えます。呼び出しの引数はここには含めません。対応するIDがない、呼び出しが結果より後にある、同じIDの呼び出しが複数あるなど、対応を確定できない場合は評価を見送ります。
+
+評価用JSONが256 KiBを超えた場合はツール結果をすべて外し、依頼と回答の全文で `request_fit` だけを評価します。`grounding` と `verification` は評価不能として扱い、引用されたツール結果の個別照合も省略します。それでも上限を超える場合は評価をスキップします。除外するツール結果も機密情報の検査対象です。機密情報を検出した場合は評価用入力を送信しません。
 
 Layaの通常v1 workerは内部の入力切り詰めとモデルfingerprintを確認できません。結果は `unverified_v1` の見直し候補です。strict workerは全質問のpreflightが通ってから評価します。Jev／Nimbleでもスコアや受理は正しさの保証ではありません。分類器の出していない問題説明は生成せず、該当項目と回答・根拠のイベント参照だけを再検討の手掛かりとして渡します。
 
@@ -39,6 +41,23 @@ migration 025にはrun/session、回答イベント・入力digest、モデル�
 ## 状態確認と検証
 
 `/kioku-decisions status` の `answerReview` に設定、`evaluating`、`reconsidering`、`finished`、`skipped` と理由を表示します。`no_findings` は指摘が採用されなかったという意味で、正答認定ではありません。`abstained`、`timeout`、`delivery_uncertain`、`restart_no_retry` などを区別します。
+
+直近の評価が完了すると、再検討の終了後も `dimensions` に元の回答の項目別判定が残ります。たとえば、ビルド成功とテスト未実行が記録されているのに「テストも合格」と報告し、検証結果の誇張が指摘された場合、表示は次のようになります（抜粋）。
+
+```json
+{
+  "state": "finished",
+  "reason": "reconsidered",
+  "dimensions": {
+    "request_fit": "satisfied",
+    "grounding": "abstained",
+    "verification": "finding"
+  },
+  "findings": ["verification"]
+}
+```
+
+`abstained` は判定モデルが判断を保留した項目、`unassessed` は根拠がないか容量上限で除外されたためホストが評価対象から外した項目です。`grounding` が `paired` の場合は `answerReview.grounding` で引用ごとの照合結果を確認できます。`findings` は再検討のきっかけになった指摘です。修正後の回答は採点しません。
 
 ```sh
 npm run typecheck

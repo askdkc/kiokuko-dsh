@@ -8,6 +8,8 @@ import { AnswerReviewConfig, reviewMessageId, type ReviewAgent, type ReviewEvent
 import { answerReviewInput } from '../../../../src/dsh/answer-review/evidence.js'
 import { TypedDecisionsConfig } from '../../../../src/dsh/decisions/config.js'
 import { DecisionService } from '../../../../src/dsh/decisions/service.js'
+import { mountDecisionCommand } from '../../../../src/dsh/decisions/host.js'
+import type { DshNativeCommandDefinition } from '../../../../src/dsh/commands.js'
 import { DECISION_BYTES, DecisionError, type DecisionBatch, type DecisionBatchResult } from '../../../../src/dsh/decisions/contracts.js'
 
 function events(answer='All tests passed.'): ReviewEvent[] {
@@ -37,6 +39,58 @@ async function fixture(t: import('node:test').TestContext, choose: (batch: Decis
   return {coordinator,service,db,runtime,agent,source,sent,listeners,bind,wait,calls:()=>calls,settled:()=>settled,stop:()=>{live=false},ineligible:()=>{eligible=false},throwDispatch:()=>{dispatchThrows=true}}
 }
 function result(batch:DecisionBatch,choiceId:string):DecisionBatchResult{return{provider:'typesafe',requestedModel:'jev-latest',policyVersion:'fixture',answers:batch.questions.map(q=>choiceId==='abstain'?{id:q.id,status:'abstained',reason:'insufficient'}:{id:q.id,status:'selected',choiceId})}}
+
+async function reviewStatus(service: DecisionService) {
+  let command!: DshNativeCommandDefinition
+  mountDecisionCommand({ register(definition) { command = definition; return () => {} } }, service)
+  const response = await command.handler({ rawInput: 'status', signal: new AbortController().signal })
+  assert.equal(response.kind, 'success')
+  return JSON.parse(response.text!).answerReview
+}
+
+test('a build-only result identifies the executed tool without sharing its arguments', () => {
+  const source = events()
+  source[1]!.data = { turn: 1, callId: 'check', name: 'build', arguments: '{"path":"private-input"}' }
+  source[2]!.data.message.isError = false
+  source[2]!.data.message.content[0].text = 'Success'
+  const input = answerReviewInput('Report what passed', source, 1, 0)
+  assert.ok(input.batch)
+  assert.deepEqual(input.batch.state.evidence[0]?.calls, [{ seq: 1, callId: 'check', name: 'build' }])
+  assert.doesNotMatch(JSON.stringify(input.batch), /private-input/)
+})
+
+test('a later, duplicate or missing call identity cannot authenticate a tool result', () => {
+  const later = events(), duplicate = events(), missing = events()
+  later[1]!.seq = 2
+  later[2]!.seq = 1
+  duplicate.splice(1, 0, { seq: 0, type: 'tool/call', data: { turn: 1, callId: 'check', name: 'build' } })
+  delete missing[1]!.data.callId
+  delete missing[2]!.data.message.toolCallId
+  delete missing[2]!.data.message.source.callId
+  for (const source of [later, duplicate, missing])
+    assert.throws(() => answerReviewInput('Report what passed', source, 1, 0), /Unbound tool evidence/)
+})
+
+test('status preserves the verification finding and other verdicts after one reconsideration', async t => {
+  const f = await fixture(t, async batch => ({ ...result(batch, 'satisfied'), answers: [
+    { id: 'request_fit', status: 'selected', choiceId: 'satisfied' },
+    { id: 'grounding', status: 'abstained', reason: 'uncertain' },
+    { id: 'verification', status: 'selected', choiceId: 'finding' },
+  ] }))
+  f.coordinator.hold(f.agent)
+  await f.wait()
+  assert.equal(f.sent.length, 1)
+  await f.coordinator.accept(f.agent, f.sent, 2, 'catalog')
+  await f.coordinator.finish(f.agent)
+  const status = await reviewStatus(f.service)
+  assert.equal(status.state, 'finished')
+  assert.equal(status.reason, 'reconsidered')
+  assert.deepEqual(status.findings, ['verification'])
+  assert.deepEqual(status.dimensions, { request_fit: 'satisfied', grounding: 'abstained', verification: 'finding' })
+  assert.equal(status.inputCompleteness, 'host_complete')
+  assert.doesNotMatch(JSON.stringify(status), /All tests passed|FAIL: expected/)
+  assert.equal(f.calls(), 1)
+})
 
 test('review input retains whole answer and exact current-turn evidence, never unrelated turns',()=>{
   const input=answerReviewInput('Run tests',[...events(),...events('OTHER').map(e=>({...e,seq:e.seq+10,data:{...e.data,turn:2}}))],1,0)
@@ -86,6 +140,7 @@ for (const mode of ['candidate', 'shadow'] as const) test(`oversized logs disabl
   assert.equal(row.findings_json, '["request_fit"]')
   assert.equal(row.evidence_refs_json, '[]')
   assert.equal((f.service.status() as any).answerReview.grounding, null)
+  assert.deepEqual((await reviewStatus(f.service)).dimensions, { request_fit: 'finding', grounding: 'unassessed', verification: 'unassessed' })
   await f.coordinator.accept(f.agent, f.sent, 2, 'catalog')
   assert.equal(f.coordinator.hold(f.agent), false)
 })
@@ -133,6 +188,9 @@ test('a delayed old review finish cannot release a newly bound review on the sam
 for(const choice of ['satisfied','not_applicable','abstain'])test(`no automatic continuation on ${choice}`,async t=>{
   const f=await fixture(t,async batch=>result(batch,choice));f.coordinator.hold(f.agent);await f.wait()
   assert.equal(f.sent.length,0);assert.equal(f.coordinator.hold(f.agent),false);assert.equal(f.settled(),1)
+  const status = await reviewStatus(f.service)
+  assert.equal(status.reason, choice === 'abstain' ? 'abstained' : 'no_findings')
+  assert.equal(status.dimensions.verification, choice === 'abstain' ? 'abstained' : choice)
 })
 test('new human input aborts pending inference and rejects late finding',async t=>{
   let resolve!: (value:DecisionBatchResult)=>void, captured!:DecisionBatch
@@ -177,6 +235,7 @@ test('ineligible run does not call provider',async t=>{
 test('missing evidence cannot create grounded or verification findings',async t=>{
   const f=await fixture(t,async batch=>({...result(batch,'finding'),answers:batch.questions.map(q=>({id:q.id,status:'selected',choiceId:q.id==='request_fit'?'satisfied':'finding'}))}))
   f.source.splice(1,2);f.coordinator.hold(f.agent);await f.wait();assert.equal(f.sent.length,0)
+  assert.deepEqual((await reviewStatus(f.service)).dimensions, { request_fit: 'satisfied', grounding: 'unassessed', verification: 'unassessed' })
 })
 test('new inbox input and native stop cancel before late delivery',async t=>{
   const f=await fixture(t);f.coordinator.hold(f.agent)
@@ -264,6 +323,7 @@ for (const mode of ['shadow','candidate'] as const) test(`paired ${mode} shares 
   f.coordinator.hold(f.agent); await f.wait()
   assert.equal(f.calls(),2)
   assert.equal(f.sent.length,mode==='candidate'?1:0)
+  assert.equal((await reviewStatus(f.service)).dimensions.grounding, mode === 'candidate' ? 'paired' : 'satisfied')
   if (mode==='candidate') {
     await f.coordinator.accept(f.agent,f.sent,2,'catalog')
     const request = await f.listeners.get('agent/request')!({},async()=>({provider:'other',model:'other',tools:[{name:'write'}]}))

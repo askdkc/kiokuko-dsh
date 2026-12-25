@@ -15,7 +15,14 @@ interface Binding {
 }
 interface Entry {
   binding: Binding; startSeq: number; model?: ReviewModel; state: 'idle' | 'evaluating' | 'reserved' | 'consumed' | 'closed'
+  review?: ReviewDetails
   controller: AbortController; pending?: Promise<void>; message?: unknown; correctionTurn?: number; deliveryTimer?: ReturnType<typeof setTimeout>
+}
+interface ReviewDetails {
+  dimensions: Record<string, string>
+  findings: readonly string[]
+  inputCompleteness: string
+  grounding: unknown
 }
 interface Recovery { runId: string; requestId: string; workspace: string; sessionId: string; endSeq?: number; status: 'completed' | 'failed' }
 type RecoveryRow = { run_id: string; request_id: string; workspace: string; end_seq: number; answer_seq: number; answer_digest: string; native_turn: number; correction_turn: number | null; run_status: string }
@@ -27,14 +34,13 @@ export class AnswerReviewCoordinator {
   private readonly attachments = new Map<ReviewAgent, () => void>()
   private readonly wakeHumans = new Set<ReviewAgent>()
   private readonly recoveries = new Map<ReviewAgent, Promise<void>>()
-  private groundingStatus: unknown = null
   private stopped = false
-  private last: { state: string; reason: string | null; findings?: readonly string[]; inputCompleteness?: string } = { state: 'idle', reason: null }
+  private last: { state: string; reason: string | null } & Partial<ReviewDetails> = { state: 'idle', reason: null }
   constructor(private readonly runtime: Runtime, private readonly decisions: DecisionService, readonly config: AnswerReviewConfiguration) { this.report() }
 
   private report(): void {
     const entries = [...this.entries.values()]
-    this.decisions.reportAnswerReview({ ...this.config, ...this.last, grounding: this.groundingStatus, evaluating: entries.filter(entry => entry.state === 'evaluating').length, reconsidering: entries.filter(entry => entry.state === 'reserved' || entry.state === 'consumed').length })
+    this.decisions.reportAnswerReview({ ...this.config, grounding: null, ...this.last, evaluating: entries.filter(entry => entry.state === 'evaluating').length, reconsidering: entries.filter(entry => entry.state === 'reserved' || entry.state === 'consumed').length })
   }
   private entry(agent: ReviewAgent): Entry | undefined {
     if (!agent.session) return
@@ -126,12 +132,12 @@ export class AnswerReviewCoordinator {
     }
     return entry.state === 'evaluating' || entry.state === 'reserved'
   }
-  private async close(entry: Entry, reason: string): Promise<void> {
+  private async close(entry: Entry, reason: string, state: 'skipped' | 'finished' = 'skipped'): Promise<void> {
     entry.state = 'closed'
     clearTimeout(entry.deliveryTimer)
     const messageId = reviewMessageId(entry.message)
     if (messageId) { try { entry.binding.agent.inbox?.remove?.(messageId) } catch { /* Admission still rejects a stale message. */ } }
-    this.last = { state: 'skipped', reason }; this.report()
+    this.last = { state, reason, ...entry.review }; this.report()
     await this.runtime.withDatabase(db => { db.prepare("UPDATE dsh_answer_reviews SET status='closed',reason=?,updated_at=? WHERE run_id=? AND status IN ('evaluating','reserved','consumed')")
       .run(reason, new Date().toISOString(), entry.binding.runId) }).catch(() => {})
   }
@@ -150,7 +156,7 @@ export class AnswerReviewCoordinator {
         .get(binding.runId,binding.requestId,binding.workspace,binding.agent.session.id,binding.turn,input.answerSeq,input.endSeq,input.answerDigest,input.inputDigest,binding.catalogDigest,JSON.stringify(entry.model),ANSWER_REVIEW_POLICY,now,now,binding.runId,binding.workspace,binding.agent.session.id) !== undefined
     }))
     if (!claimed) return this.close(entry, 'already_reviewed_or_finalized')
-      this.last = { state: 'evaluating', reason: null }; this.groundingStatus = null; this.report()
+    this.last = { state: 'evaluating', reason: null }; this.report()
     const timeout = AbortSignal.timeout(this.config.budgetMs)
     const signal = AbortSignal.any([timeout, entry.controller.signal])
     try {
@@ -164,7 +170,12 @@ export class AnswerReviewCoordinator {
       const result = await this.decisions.evaluate(binding.requestId, baseBatch, signal, binding.catalogDigest)
       if (!this.safe(entry)) return this.close(entry, 'superseded')
       if (result.status === 'fallback') return this.close(entry, result.reason)
-      const findings = result.result.answers.filter(answer => answer.status === 'selected' && answer.choiceId === 'finding' && !input.unassessed.includes(answer.id)).map(answer => answer.id)
+      const dimensions: Record<string, string> = {}
+      for (const answer of result.result.answers)
+        dimensions[answer.id] = answer.status === 'selected' ? answer.choiceId : answer.status
+      if (paired && grounding?.mode === 'candidate') dimensions.grounding = 'paired'
+      for (const id of input.unassessed) dimensions[id] = 'unassessed'
+      const findings = Object.keys(dimensions).filter(id => dimensions[id] === 'finding')
       const concerns: string[] = []
       const observations: { id: string; status: string; reason?: string }[] = []
       for (const pair of paired?.pairs ?? []) {
@@ -187,14 +198,13 @@ export class AnswerReviewCoordinator {
           concerns.push(`Unverified contradiction candidate: answer range ${pair.start}:${pair.end}; tool result ${pair.evidenceSeq}; call ${pair.callId}; original digest ${pair.originalDigest}. Check the original paragraph and full tool result, including target, revision, scope and time.`)
         }
       }
-      const groundingStatus = paired ? { policy: paired.policy, mode: grounding!.mode, assessed: observations, skipped: paired.skipped } : undefined
-      this.groundingStatus = groundingStatus ?? null
-      this.report()
+      entry.review = {
+        dimensions, findings, inputCompleteness: completeness,
+        grounding: paired ? { policy: paired.policy, mode: grounding!.mode, assessed: observations, skipped: paired.skipped } : null,
+      }
       if (!findings.length) {
         const reason = result.result.answers.some(answer => answer.status === 'abstained') || paired?.skipped.length || observations.some(o => o.status === 'unknown' || o.status === 'failure') ? 'abstained' : 'no_findings'
-        await this.close(entry, reason)
-        this.last = { state: 'finished', reason, inputCompleteness: completeness }; this.report()
-        return
+        return this.close(entry, reason, 'finished')
       }
       const id = `answer-review:${canonicalContentHash({ run: binding.runId, input: input.inputDigest, policy: ANSWER_REVIEW_POLICY })}`
       const message = { id, role: 'user', content: [{ type: 'text', text: [
@@ -202,7 +212,7 @@ export class AnswerReviewCoordinator {
         `Review dimensions: ${findings.map(id => answerReviewQuestions.find(question => question.id === id)?.instructions ?? 'Check the cited claim against its original evidence.').join('\n')}`,
         ...concerns,
         `Original answer event: ${input.answerSeq}. Current-run tool result references: ${input.evidenceRefs.join(', ') || 'none'}. Input completeness: ${completeness}.`,
-        'Check the original request and evidence in this conversation. Accept or reject each concern on that evidence. If warranted, provide a correction; otherwise briefly confirm the original answer. Preserve the user scope, permissions and existing verification requirements. Do not repeat completed side effects just to satisfy this suggestion. This is the only automatic reconsideration.',
+        'Check the original request and evidence in this conversation. Accept or reject each concern on that evidence. If warranted, provide a correction; otherwise briefly confirm the original answer. Preserve the user scope, permissions and existing verification requirements. Use only existing evidence. Do not call tools or perform new work. State what remains unverified. This is the only automatic reconsideration.',
       ].join('\n') }], source: { kind: KIOKUKO_DSH_SOURCE_KIND, form: ANSWER_REVIEW_FORM } }
       const reserved = await this.runtime.withDatabase(db => {
         if (!this.safe(entry)) return false
@@ -213,7 +223,7 @@ export class AnswerReviewCoordinator {
       if (!reserved || !this.safe(entry)) return this.close(entry, 'superseded')
       // Reservation precedes the only irreversible enqueue; a throw remains consumed.
       entry.message = message; entry.state = 'reserved'
-      this.last = { state: 'reconsidering', reason: null, findings, inputCompleteness: completeness }; this.report()
+      this.last = { state: 'reconsidering', reason: null, ...entry.review }; this.report()
       entry.deliveryTimer = setTimeout(() => { if (entry.state === 'reserved') void this.close(entry, 'delivery_unconfirmed').then(() => binding.settled()).catch(() => {}) }, this.config.budgetMs)
       entry.deliveryTimer.unref()
       try { binding.agent.followup(message) } catch { return this.close(entry, 'delivery_uncertain') }
@@ -265,10 +275,7 @@ export class AnswerReviewCoordinator {
     if (!agent.session) return
     const entry = this.entries.get(agent.session.id)
     if (entry?.binding.agent !== agent) return
-    if (entry.state === 'consumed') {
-      await this.close(entry, 'reconsidered')
-      this.last = { ...this.last, state: 'finished', reason: 'reconsidered' }; this.report()
-    }
+    if (entry.state === 'consumed') await this.close(entry, 'reconsidered', 'finished')
     if (this.entries.get(agent.session.id) === entry) this.release(agent)
   }
   /** Resume only finalization from a committed boundary, never inference or delivery. */
