@@ -1,7 +1,9 @@
+import type { NativeEventOptions } from '../native-service-events.js'
 import type { Context } from '@deepseek-ai/cordis'
 import type { DshLogEvent } from '../session-memory-finalizer.js'
 import type { DshImageAttachmentRef } from '../session-log-mirror.js'
 import type { RoutableAgent } from '../model-routing.js'
+export { onNativeServiceEvent, onRequestFailure, type NativeEventOptions } from '../native-service-events.js'
 
 export interface NativeSkills {
   registerProvider(create: (control: { readonly signal: AbortSignal }) => unknown): () => void
@@ -67,7 +69,6 @@ interface NativeEventArguments {
 }
 
 export type NativeEventName = keyof NativeEventArguments
-export interface NativeEventOptions { readonly prepend?: boolean; readonly global?: boolean }
 
 /** One cast at the Cordis/native boundary; the original receiver and listener remain intact. */
 export function onNativeEvent<K extends NativeEventName>(
@@ -78,28 +79,4 @@ export function onNativeEvent<K extends NativeEventName>(
 ): () => void {
   const source = context as unknown as { on(name: string, listener: (...args: any[]) => unknown, options?: NativeEventOptions): () => void }
   return options === undefined ? source.on(name, listener) : source.on(name, listener, options)
-}
-
-/** Adapter for service APIs that supply their own event names and signatures. */
-export function onNativeServiceEvent(context: object, name: string, listener: (...args: any[]) => unknown, options?: NativeEventOptions): () => void {
-  const source = context as unknown as { on(name: string, listener: (...args: any[]) => unknown, options?: NativeEventOptions): () => void }
-  return options === undefined ? source.on(name, listener) : source.on(name, listener, options)
-}
-
-interface RequestFailure {
-  agent: object
-  turn: number
-  step: number
-  signal: AbortSignal
-  failure: import('@deepseek-ai/dsh-llm').LlmFailure
-  retryPolicy: import('@deepseek-ai/dsh-llm').ResolvedRetryPolicy | undefined
-}
-
-/** Preserve error-only middleware across DSH's move to all-attempt notifications. */
-export function onRequestFailure(context: object,
-  listener: (event: RequestFailure, next: () => Promise<unknown>) => unknown, options?: NativeEventOptions) {
-  const legacy = onNativeServiceEvent(context, 'agent/request-error', listener, options)
-  const finish = onNativeServiceEvent(context, 'agent/request-finish', (event, next) =>
-    event.reason.kind === 'error' || event.reason.kind === 'aborted' ? listener({ ...event, failure: event.reason.failure }, next) : next(), options)
-  return () => { finish(); legacy() }
 }

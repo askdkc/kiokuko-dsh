@@ -1,4 +1,4 @@
-import { onRequestFailure } from '../dsh/host-adapter/native-events.js'
+import { onRequestFailure } from '../dsh/native-service-events.js'
 import type { DshSpawnBackend } from '../dsh/orchestration/managed-agent-executor.js'
 import type { RoutableAgent } from '../dsh/model-routing.js'
 import { ManagedAgentExecutor, spawnRestrictionMode } from '../dsh/orchestration/managed-agent-executor.js'

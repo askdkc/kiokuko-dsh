@@ -10,13 +10,15 @@ const fixture = JSON.parse(await read('tests/fixtures/code-intelligence-provider
 const upstreamFile = (path: string): string => fixture.files[path].content
 const providerManifest = JSON.parse(upstreamFile('package.json'))
 const providerName = providerManifest.name as string
+const manifest = JSON.parse(await read('package.json'))
+const bundledVersion = manifest.dependencies[providerName]
 const guide = await read('docs/code-intelligence.md')
 const lispGuide = await read('docs/lisp.md')
 const readmes = ['README.md', 'README.ja.md', 'README.zh-CN.md', 'README.ko.md']
 
 // The fixture is immutable historical provider evidence, not Kiokuko's current
 // release metadata. Source excerpts carry their official GitHub revision/blob IDs.
-test('published-provider documentation follows verified source exports and registration', () => {
+test('published-provider documentation follows verified source exports and registration', async () => {
   for (const [path, file] of Object.entries(fixture.files) as [string, {content: string; sha: string; display_url: string}][]) {
     const bytes = Buffer.from(file.content)
     const blob = createHash('sha1').update(`blob ${bytes.length}\0`).update(bytes).digest('hex')
@@ -30,17 +32,22 @@ test('published-provider documentation follows verified source exports and regis
   assert.ok(providerManifest.exports['./code-intelligence-contracts'])
   assert.ok(providerManifest.exports['./code-intelligence'])
   assert.ok(upstreamFile('src/provider.ts').includes(`ctx.provide('${serviceName}', runtime.codeIntelligence)`))
-  assert.ok(guide.includes(`v${providerManifest.version}`), 'guide must identify the source-verified released provider')
+  const installed = JSON.parse(await read(`node_modules/${providerName}/package.json`))
+  assert.equal(installed.version, bundledVersion)
+  assert.ok(installed.exports['./code-intelligence-contracts'])
+  assert.ok(installed.exports['./code-intelligence'])
+  assert.ok(guide.includes(`${providerName} ${bundledVersion}`))
+  assert.ok(guide.includes(`pnpm dsh plugin --profile web remove ${providerName}`))
   assert.ok(guide.includes(`CodeIntelligenceServiceV${serviceVersion}`))
-  assert.ok(guide.includes(fixture.release), 'guide must link the verified release')
+  assert.match(guide, /https:\/\/github\.com\/askdkc\/dsh-lsp-server\/tree\/[0-9a-f]{40}\)/)
   assert.doesNotMatch(guide, /The published provider 0\.1\.12 does not expose V1/)
   assert.doesNotMatch(lispGuide, /The published provider v0\.1\.12 does not supply V1/)
 })
 
-for (const path of readmes) test(`${path} gives a registry install/update path, not the historical patch prerequisite`, async () => {
+for (const path of readmes) test(`${path} documents bundled tools and links the migration guide`, async () => {
   const document = await read(path)
-  assert.ok(document.includes(`pnpm dsh plugin --profile web add ${providerName}@latest`), `${path}: missing provider install command`)
-  assert.ok(document.includes(`pnpm dsh plugin --profile web update ${providerName} --latest`), `${path}: missing provider update command`)
+  for (const name of [providerName, 'lsp', 'lsp_extra', 'kioku.code']) assert.ok(document.includes(`\`${name}\``))
+  for (const action of ['add', 'update']) assert.ok(!document.includes(`pnpm dsh plugin --profile web ${action} ${providerName}`))
   assert.ok(document.includes('(docs/code-intelligence.md)'), `${path}: missing setup link`)
   assert.doesNotMatch(document, /patches\/code-intelligence\/README\.md/, `${path}: historical fixture must not be the user prerequisite`)
 })
@@ -71,6 +78,7 @@ test('grammar scope comes from provider structural capabilities rather than its 
     for (const extension of extensions) assert.ok(guide.includes(`\`${extension}\``), `missing supported extension: ${extension}`)
   }
   assert.match(guide, /LSP routing is separate from structural support/)
-  assert.match(guide, /Linux protected acceptance\s+is not established/)
-  assert.match(guide, /configured job\s+is not evidence/)
+  assert.match(guide, /23 Tree-sitter WASM grammars/)
+  assert.match(guide, /Linux checks cover development mode/)
+  assert.match(guide, /does not establish protected-mode support on Linux/)
 })

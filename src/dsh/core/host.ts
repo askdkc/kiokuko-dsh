@@ -1,4 +1,4 @@
-import { onRequestFailure } from '../host-adapter/native-events.js'
+import { onRequestFailure } from '../native-service-events.js'
 import { toolSchemas, hasToolSchemas } from '../tool-registry.js'
 import { CODING_LOOP_SKILLS } from '../standard-skills.js'
 import { ownedExplanationCalls } from '../explanation-provenance.js'

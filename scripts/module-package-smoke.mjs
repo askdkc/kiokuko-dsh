@@ -293,7 +293,16 @@ try {
     { type: 'turn/end', data: { turn: 1, reason: { kind: 'completed' } } },
     { type: 'request/header', data: { header: { config: { provider: 'fixture', model: 'fixture' } }, reason: 'initial' } },
   ].map((event, seq) => ({ ...event, seq, time: seq, ...(['user/message', 'assistant/message', 'tool/result'].includes(event.type) ? { surfaceOp: 'append' } : {}) }))
-  const packedHandle = await ctx.agents.create({ sessionId: session.SessionId('packed-compaction'), agentOptions: { provider: 'fixture', model: 'fixture' }, meta: { cwd: directory }, seed: events })
+  async function createSeededAgent(id, seed) {
+    const sessionId = session.SessionId(id)
+    const agentOptions = { provider: 'fixture', model: 'fixture' }
+    const meta = { cwd: directory }
+    if (!ctx.agents.createFromData) return ctx.agents.create({ sessionId, agentOptions, meta, seed })
+    const { ArraySessionData } = await import(pathToFileURL(join(nativeRoot, '@deepseek-ai/dsh-session-data/lib/index.js')))
+    const log = session.checkSessionLog(sessionId, session.buildSessionHeader(sessionId, meta), seed, undefined, 'snapshot')
+    return ctx.agents.createFromData(new ArraySessionData(log, ctx.sessionData), { agentOptions })
+  }
+  const packedHandle = await createSeededAgent('packed-compaction', events)
   try {
     packedHandle.agent.followup(llm.createUserMessage({ content: [{ type: 'text', text: 'こんにちは' }], source: { kind: 'user' } }))
     await packedHandle.agent.whenIdle()
@@ -312,7 +321,7 @@ try {
   observationEvents[10].sourceEventSeqs = [9]
   for (const seq of [13, 14]) observationEvents[seq] = { seq, time: seq, type: 'assistant/message', surfaceOp: 'append',
     data: { turn: 1, step: 1, stream: [], message: { id: `full-observation-${seq}`, role: 'assistant', source: { kind: 'model', provider: 'fixture', model: 'fixture' }, content: [{ type: 'text', text: 'Read the full original.' }] } } }
-  const observationAgent = await ctx.agents.create({ sessionId: session.SessionId('packed-observation'), agentOptions: { provider: 'fixture', model: 'fixture' }, meta: { cwd: directory }, seed: observationEvents })
+  const observationAgent = await createSeededAgent('packed-observation', observationEvents)
   try {
     observationAgent.agent.followup(llm.createUserMessage({ content: [{ type: 'text', text: 'こんにちは' }], source: { kind: 'user' } }))
     await observationAgent.agent.whenIdle()
@@ -332,7 +341,7 @@ try {
   const singleLineText = resultText.replaceAll('\n', ' ')
   const singleLineEvents = structuredClone(observationEvents)
   singleLineEvents[10].data.message.content[0].text = singleLineText
-  const singleLineAgent = await ctx.agents.create({ sessionId: session.SessionId('packed-single-line-observation'), agentOptions: { provider: 'fixture', model: 'fixture' }, meta: { cwd: directory }, seed: singleLineEvents })
+  const singleLineAgent = await createSeededAgent('packed-single-line-observation', singleLineEvents)
   try {
     const before = JSON.parse((await registeredCommands.get('kioku-decisions').handler({ rawInput: 'status', agent: singleLineAgent.agent, signal: new AbortController().signal })).text).observationPack.metrics
     singleLineAgent.agent.followup(llm.createUserMessage({ content: [{ type: 'text', text: 'こんにちは' }], source: { kind: 'user' } }))

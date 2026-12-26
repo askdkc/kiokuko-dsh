@@ -49,12 +49,15 @@ async function pack(directory, destination) {
 }
 async function installedPackage(name, from) {
   const require = createRequire(join(from, 'package.json'))
-  let entry
-  try { entry = require.resolve(`${name}/package.json`) } catch { entry = require.resolve(name) }
-  let directory = dirname(await realpath(entry))
-  while (directory !== dirname(directory)) {
-    try { const manifest = JSON.parse(await readFile(join(directory, 'package.json'), 'utf8')); if (manifest.name === name) return { directory, manifest } } catch (error) { if (error.code !== 'ENOENT') throw error }
-    directory = dirname(directory)
+  // Resolve the installed manifest even when exports exposes only ESM subpaths.
+  for (const base of require.resolve.paths(name) ?? []) {
+    const directory = join(base, name)
+    try {
+      const manifest = JSON.parse(await readFile(join(directory, 'package.json'), 'utf8'))
+      return { directory: await realpath(directory), manifest }
+    } catch (error) {
+      if (error.code !== 'ENOENT') throw error
+    }
   }
   throw new Error(`Installed dependency not found: ${name}`)
 }

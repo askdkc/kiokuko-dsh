@@ -59,6 +59,10 @@ to read a bounded source excerpt. The registered queries are `declarations`,
 `completion`. The tools read files on disk in the active session's working
 directory. Reopen stale snapshots after changes.
 
+LSP routing is separate from structural support. JavaScript covers `.js`,
+`.jsx`, `.mjs` and `.cjs`. TypeScript covers `.ts`, `.mts` and `.cts`, with
+a separate TSX grammar for `.tsx`.
+
 The 23 Tree-sitter WASM grammars cover Bash, C, C#, C++, Common Lisp, CSS,
 Go, Haskell, HTML, Java, JavaScript, JSON, Julia, OCaml implementation and
 interface, PHP, Python, QL DBScheme, Ruby, Rust, Scala, TypeScript and TSX.
@@ -107,7 +111,13 @@ also describes server commands and routing. Profile patches replace a row's
 whole config. Both tools default to 60 seconds and 32,000 result characters.
 The bundle caps locations and diagnostics at 200 each and completions at 100.
 
-With Lisp enabled, start with `(kioku.code:capabilities)`. The V1 bridge
+Run `/kioku-lisp enable` to enable Lisp. Check the provider with
+
+```lisp
+(kioku.code:capabilities)
+```
+
+The `CodeIntelligenceServiceV1` bridge
 checks the calling agent, session, workspace, service scope and provider.
 Its handles expire after each evaluation. Protected sessions keep their
 existing restrictions on direct native tools. See [examples and evaluation
@@ -122,4 +132,4 @@ runs native requests. Set `KIOKUKO_REQUIRE_PHPANTOM=1` on a supported host to
 require PHP definition lookup even when PHPantom detection fails. The native pack check repeats it against the installed
 tarball. The [code-intelligence workflow](../.github/workflows/code-intelligence.yml)
 retains the historical provider as a source regression fixture. Its packed
-profile selects Kiokuko alone. Linux checks cover development mode.
+profile selects Kiokuko alone. Linux checks cover development mode. The workflow does not establish protected-mode support on Linux.
