@@ -92,3 +92,15 @@ test('explicit execution assertions use host metadata, never exit strings inside
     assert.equal(groundingPairs(`${claim} [tool-call:one]`, input, 1, 0, 3).pairs[0]?.deterministicContradiction, false)
   }
 })
+
+test('paired review shares only host operation identity, including for non-shell calls', () => {
+  const source = structuredClone(events)
+  const review = () => groundingPairs('Success [tool-call:one]', source, 1, 0, 3)
+  assert.doesNotMatch(JSON.stringify(review().pairs[0]?.batch), /pkg-a|"revision":"abc"/)
+  Object.assign(source[0]!.data, { name: 'bash', arguments: '{"command":"npm run build","description":"private-note"}' })
+  const batch = review().pairs[0]!.batch
+  assert.deepEqual((batch.state as any).call, { seq: 1, callId: 'one', name: 'bash', operation: 'build' })
+  assert.doesNotMatch(JSON.stringify(batch), /npm run build|private-note|pkg-a|originalDigest/)
+  Object.assign(source[0]!.data, { arguments: '{"command":"echo npm test"}' })
+  assert.equal(review().skipped[0]?.reason, 'ambiguous')
+})

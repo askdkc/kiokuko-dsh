@@ -1,3 +1,4 @@
+import { reviewCall } from './call.js'
 import { canonicalContentHash } from '../../serialization/validate.js'
 import { findSecretInValue } from '../../memory/secrets.js'
 import { DECISION_BYTES } from '../decisions/contracts.js'
@@ -24,8 +25,7 @@ function toolEvidence(events: readonly ReviewEvent[], answerSeq: number) {
     const references = ids.map(callId => {
       const call = calls.get(callId)
       if (!call || call.seq >= event.seq) throw new Error('Unbound tool evidence')
-      const name = call.data.name
-      return { seq: call.seq, callId, ...(typeof name === 'string' ? { name } : {}) }
+      return reviewCall(call, callId)
     })
     return { seq: event.seq, calls: references, result: message }
   })
@@ -46,9 +46,12 @@ export function answerReviewInput(task: string, events: readonly ReviewEvent[], 
   const state = { policy: ANSWER_REVIEW_POLICY, task, answer, evidence, unassessed: evidence.length ? [] : evidenceDimensions,
     evidenceScope: 'Only host-committed tool results in this native turn; absence is not proof of failure.' }
   let batch = { purpose: 'answer-review' as const, state, questions: answerReviewQuestions }
-  if (Buffer.byteLength(JSON.stringify(batch)) > DECISION_BYTES) {
+  const ambiguous = evidence.some(item => item.calls.some(call => call.operation === 'unknown'))
+  if (ambiguous || Buffer.byteLength(JSON.stringify(batch)) > DECISION_BYTES) {
     batch = { ...batch, questions: answerReviewQuestions.filter(q => q.id === 'request_fit'),
-      state: { ...state, evidence: [], unassessed: evidenceDimensions, evidenceScope: 'Tool results omitted because the full review exceeded the byte limit.' } }
+      state: { ...state, evidence: [], unassessed: evidenceDimensions, evidenceScope: ambiguous
+        ? 'Tool results omitted because an operation could not be identified.'
+        : 'Tool results omitted because the full review exceeded the byte limit.' } }
     if (Buffer.byteLength(JSON.stringify(batch)) > DECISION_BYTES) return { skipped: 'too_large' } as const
     // DecisionService screens the submitted batch. Preserve the check for evidence removed here.
     if (findSecretInValue(evidence)) return { skipped: 'DECISION_INVALID_INPUT' } as const

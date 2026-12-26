@@ -335,3 +335,78 @@ for (const mode of ['shadow','candidate'] as const) test(`paired ${mode} shares 
     assert.match(JSON.stringify(f.sent),/tool result 2/)
   }
 })
+
+function bashEvents(command: string) {
+  const source = events('All tests passed. [tool-call:check]')
+  source[1]!.data = { turn: 1, callId: 'check', name: 'bash',
+    arguments: JSON.stringify({ command, workdir: '/private/project', description: 'private-note --password=synthetic_test_value' }) }
+  source[2]!.data.message.isError = false
+  source[2]!.data.message.content[0].text = 'Success'
+  return source
+}
+
+test('identical bash successes bind distinct operations without exporting arguments', () => {
+  const inputs = ['npm run build', 'npm test'].map(command => answerReviewInput('Report', bashEvents(command), 1, 0))
+  assert.deepEqual(inputs.map(input => input.batch?.state.evidence[0]?.calls), ['build', 'test'].map(operation =>
+    [{ seq: 1, callId: 'check', name: 'bash', operation }]))
+  assert.notEqual(inputs[0]!.inputDigest, inputs[1]!.inputDigest)
+  assert.doesNotMatch(JSON.stringify(inputs), /npm run build|npm test|private-note|private\/project|synthetic_test_value/)
+})
+
+test('bash operations stay with their call IDs when results arrive in reverse order', () => {
+  const source = bashEvents('npm run build'), other = bashEvents('npm test')
+  other[1]!.data.callId = other[2]!.data.message.toolCallId = other[2]!.data.message.source.callId = 'second'
+  const message = other[2]!.data.message
+  other[2]!.data.message = { role: 'user', source: message.source,
+    content: [{ type: 'tool-result', toolCallId: 'second', content: message.content }] }
+  source.splice(2, 0, other[1]!, other[2]!)
+  source.forEach((event, seq) => { event.seq = seq })
+  const input = answerReviewInput('Report', source, 1, 0)
+  assert.deepEqual(input.batch?.state.evidence.map(item => item.calls), [
+    [{ seq: 2, callId: 'second', name: 'bash', operation: 'test' }],
+    [{ seq: 1, callId: 'check', name: 'bash', operation: 'build' }],
+  ])
+})
+
+test('ambiguous bash calls never authenticate generic success or leak removed evidence', () => {
+  const source = bashEvents('npm test')
+  for (const raw of [undefined, '{', 'null', '{"command":"npm run build","command":"npm test"}',
+    '{"command":"npm test","run_in_background":true}', ...['echo npm test', 'npm test -- private', 'npm run build && npm test',
+      'npm test\nfalse', 'TOKEN=private npm test', 'npm $(echo test)'].map(command => JSON.stringify({ command }))]) {
+    source[1]!.data.arguments = raw
+    const input = answerReviewInput('Report', source, 1, 0)
+    assert.deepEqual(input.batch?.questions.map(q => q.id), ['request_fit'])
+    assert.deepEqual(input.unassessed, ['grounding', 'verification'])
+    assert.deepEqual(input.evidenceRefs, [])
+    assert.deepEqual(input.batch?.state.evidence, [])
+  }
+  source[2]!.data.message.content[0].text = '--password=synthetic_test_value'
+  assert.equal(answerReviewInput('Report', source, 1, 0).skipped, 'DECISION_INVALID_INPUT')
+})
+
+test('unknown operation suppresses paired evaluation and continuation', async t => {
+  const f = await fixture(t, async batch => result(batch, 'satisfied'), 1000, 'candidate')
+  f.source.splice(0, f.source.length, ...bashEvents('echo npm test'))
+  f.coordinator.hold(f.agent)
+  await f.wait()
+  assert.equal(f.calls(), 1)
+  assert.equal(f.sent.length, 0)
+  assert.deepEqual((await reviewStatus(f.service)).dimensions, { request_fit: 'satisfied', grounding: 'unassessed', verification: 'unassessed' })
+})
+
+test('the existing single review request distinguishes build from test at the provider boundary', async t => {
+  for (const [command, operation] of [['npm run build', 'build'], ['npm test', 'test']] as const) {
+    const batches: DecisionBatch[] = []
+    const f = await fixture(t, async batch => {
+      batches.push(batch)
+      return result(batch, 'satisfied')
+    })
+    f.source.splice(0, f.source.length, ...bashEvents(command))
+    f.coordinator.hold(f.agent)
+    await f.wait()
+    assert.equal(batches.length, 1)
+    assert.equal((batches[0]!.state as any).evidence[0].calls[0].operation, operation)
+    assert.doesNotMatch(JSON.stringify(batches), /npm run build|npm test|private-note|private\/project|synthetic_test_value/)
+    assert.equal(f.sent.length, 0)
+  }
+})
