@@ -1,4 +1,4 @@
-import { automaticCompactor, configureAutoCompaction } from './auto-compaction.js'
+import { automaticCompactor, boundedOutputDefault, configureAutoCompaction } from './auto-compaction.js'
 import { captureToolStep, toolRegistrationChange, usesToolBatches } from '../tool-registry.js'
 import { LISP_TOOLS } from '../lisp/contracts.js'
 import { clearCompletedGoal, discardRejectedGoalRounds } from './goal-lifecycle.js'
@@ -38,13 +38,6 @@ interface RequestDispatch {
 }
 type ModelStepResult = 'continue' | 'completed' | 'max-tokens' | { partialAnswer: string }
 const MAX_OUTPUT_CONTINUATIONS = 3
-
-// When the default leaves less than a quarter of the window for input,
-// limit the output reservation so the native compactor has room to work.
-function boundedOutputDefault(cap: number | undefined, window: number | undefined): number | undefined {
-  if (cap === undefined || !window || window - cap >= window / 4) return undefined
-  return Math.max(1, Math.min(32_768, Math.floor(window / 4)))
-}
 
 /** Durable turn-failure facts under the current DSH contract: a caught
  * `LlmError` keeps its provider failure verbatim; anything else is flattened

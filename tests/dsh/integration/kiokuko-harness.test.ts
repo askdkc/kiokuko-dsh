@@ -1238,9 +1238,12 @@ test('a switch prices the destination while preserving the source summary policy
     assert.equal(agent.session.requestHeader()?.config.provider, 'small')
     assert.equal((f.requests[2] as any)?.purpose, 'compaction')
     assert.equal((f.requests[2] as any)?.maxTokens, source.maxTokens)
-    assert.deepEqual(f.ctx.get('compaction', false).config.modelPolicies, [
-      resolvedSource, { provider: 'small', model: 'contract-model', headroomTokens: 1310, maxTokens: 2048,
-        ...(f.ctx.get('compaction', false).config.minSummaryTokens > 2048 && { minSummaryTokens: 2048 }) },
+    const config = f.ctx.get('compaction', false).config
+    assert.deepEqual(config.modelPolicies, [
+      resolvedSource, { provider: 'small', model: 'contract-model',
+        headroomTokens: config.minSummaryTokens === undefined ? 1310 : 1310 + 2048, maxTokens: 2048,
+        ...(config.minSummaryTokens > 2048 && { minSummaryTokens: 2048 }),
+        ...(config.thresholdRatio !== 0.8 && { thresholdRatio: 0.8 }) },
     ])
   } finally { await f.close() }
 })

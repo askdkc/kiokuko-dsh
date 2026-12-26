@@ -332,9 +332,12 @@ for (const mode of ['unprepared-spawn', 'unprepared-fork', 'foreground', 'parall
       assert.equal(childRows?.count, 0)
     }
     if (fork) {
-      const seed = JSON.stringify(requests.find(request => request.sessionId !== 'standard-parent')?.messages)
-      assert.match(seed, /PARENT_SEED/)
-      assert.doesNotMatch(seed, /Implement a bounded change using a subagent\./)
+      const childMessages = requests.find(request => request.sessionId !== 'standard-parent')?.messages ?? []
+      assert.match(JSON.stringify(childMessages), /PARENT_SEED/)
+      const launchId = unprepared ? 'recovered-child' : 'fork-1'
+      assert.equal(childMessages.some((message: any) => message.role === 'assistant' &&
+        message.content.some((block: any) => block.type === 'tool-call' && block.id === launchId)), false)
+      assert.equal(nativeToolResults(childMessages).some(result => result.toolCallId === launchId), false)
     }
     if (mode === 'authority') {
       assert.equal(readFileSync(join(repository, 'authority.txt'), 'utf8'), 'first', 'first child effect needs no child intake')

@@ -12,7 +12,7 @@ import { pathToFileURL } from 'node:url'
 import test from 'node:test'
 import { createDshHostAdapter } from '../../../src/dsh/host-adapter.js'
 import { mountDshComposition } from '../../../src/dsh/composition.js'
-import { nativeMock } from '../helpers/native-mock.js'
+import { nativeMock, nativeToolResults } from '../helpers/native-mock.js'
 import { isolateSkillHome } from '../helpers/skill-home.js'
 import { TASK_PREPARE_TOOL } from '../../../src/dsh/on-demand-intake.js'
 import { mountLispSurface } from '../../../src/dsh/lisp/surface.js'
@@ -396,9 +396,11 @@ for (const mode of ['foreground', 'parallel', 'parallel-staggered', 'fork', 'fai
       assert.equal(childRows?.count, 0)
     }
     if (mode === 'fork') {
-      const seed = JSON.stringify(requests.find(request => request.sessionId !== 'standard-parent')?.messages)
-      assert.match(seed, /PARENT_SEED/)
-      assert.doesNotMatch(seed, /Implement a bounded change using a subagent\./)
+      const childMessages = requests.find(request => request.sessionId !== 'standard-parent')?.messages ?? []
+      assert.match(JSON.stringify(childMessages), /PARENT_SEED/)
+      assert.equal(childMessages.some((message: any) => message.role === 'assistant' &&
+        message.content.some((block: any) => block.type === 'tool-call' && block.id === 'fork-1')), false)
+      assert.equal(nativeToolResults(childMessages).some(result => result.toolCallId === 'fork-1'), false)
     }
     if (parallel) {
       await parent.agent.whenIdle()

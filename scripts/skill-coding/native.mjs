@@ -28,7 +28,11 @@ export async function nativeSession({ model, prompt, tools, budget, adapterOverr
         ctx.systemPrompt.section({ name: 'evaluation', order: 0, text: prompt, complete: true });
         for (const tool of tools)
             ctx.tools.register(tool);
-        const agent = await ctx.agentLoop.create(session.SessionId(randomUUID()), { provider: model.provider, model: model.model, maxTokens: model.maxOutputTokens }, { cwd: '/work' });
+        const { agent } = await ctx.agents.create({
+            sessionId: session.SessionId(randomUUID()),
+            agentOptions: { provider: model.provider, model: model.model, maxTokens: model.maxOutputTokens },
+            meta: { cwd: '/work' },
+        });
         return {
             async turn(text) {
                 const remaining = budget.deadline - Date.now();
