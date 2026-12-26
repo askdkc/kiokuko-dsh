@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { Context } from '@deepseek-ai/cordis'
 import Llm, { LlmAdapter, createUserMessage } from '@deepseek-ai/dsh-llm'
-import { sessionPlugins } from '../helpers/session-runtime.js'
+import { createSeededAgent, sessionPlugins } from '../helpers/session-runtime.js'
 import { SessionId } from '@deepseek-ai/dsh-session'
 import Projections from '@deepseek-ai/dsh-session-projection'
 import Agents from '@deepseek-ai/dsh-agent'
@@ -32,8 +32,10 @@ async function fixture() {
       yield { type: 'finish' as const, reason: { kind: 'stop' as const } }
     }
   }())
-  const create = (id: string, seed?: readonly import('@deepseek-ai/dsh-session').SessionEvent[]) => ctx.agents.create({ sessionId: SessionId(id),
-    agentOptions: { provider: 'goal-lifecycle', model: 'fixture' }, ...(seed ? { seed } : {}) })
+  const agentOptions = { provider: 'goal-lifecycle', model: 'fixture' }
+  const create = (id: string, seed?: readonly import('@deepseek-ai/dsh-session').SessionEvent[]) => seed
+    ? createSeededAgent(ctx, SessionId(id), seed, agentOptions)
+    : ctx.agents.create({ sessionId: SessionId(id), agentOptions })
   return { ctx, goals: ctx.get('goals') as any, requests, errors, create,
     async close() { await ctx.kiokukoHarness.dispose(); await ctx.fiber.dispose() } }
 }

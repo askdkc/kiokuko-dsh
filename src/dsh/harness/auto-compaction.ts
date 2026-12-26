@@ -1,7 +1,7 @@
 import type { Context } from '@deepseek-ai/cordis'
 
 type Model = { provider: string; id: string; context?: { contextWindow: number }; defaultMaxTokens?: number }
-type Budget = { headroomTokens: number; maxTokens: number }
+type Budget = { headroomTokens: number; maxTokens: number; minSummaryTokens?: number }
 type Policy = { provider: string; model: string } & Partial<Budget>
 type NativeEngine = {
   ctx?: { fiber?: { config?: Partial<Budget> } }
@@ -45,7 +45,10 @@ export function configureAutoCompaction(engine: NativeEngine | undefined, model:
 
   // DSH freezes resolved config. Publish an immutable snapshot per preset, preserving
   // other agents' routes and any in-flight readers of the previous snapshot.
-  const row = Object.freeze({ provider: model.provider, model: model.id, headroomTokens, maxTokens })
+  // DSH 0.4 rejects a summary whose output cap is below the inherited minimum.
+  const row = Object.freeze({ provider: model.provider, model: model.id, headroomTokens, maxTokens,
+    ...(config.minSummaryTokens !== undefined && config.minSummaryTokens > maxTokens && { minSummaryTokens: maxTokens }),
+  })
   generated.add(row)
   const modelPolicies = Object.freeze([...policies.filter(policy => policy !== existing), row])
   engine.config = Object.freeze({ ...config, modelPolicies })

@@ -38,14 +38,18 @@ test('a seeded main conversation branch admits work and executes kioku_read thro
     await f.turn('簡単に挨拶してください。')
     const seed = structuredClone(f.agent.session.snapshotEvents())
     assert.ok(seed.some((event: any) => event.type === 'turn/end'))
-    // dsh-cli liveSessionCreateOptions uses this exact seeded-continuation shape
-    // for model changes and rewinds; parentSession records lineage, not delegation.
-    branch = await f.ctx.agents.create({
-      sessionId: session.SessionId('main-conversation-branch'), seed,
-      inheritedEventCount: session.SessionLogOffset(seed.length),
-      meta: { cwd: f.dir, parentSession: f.agent.session.id, isSeeded: true },
-      agentOptions: { provider: 'mock', model: 'qwen3-coder' },
-    })
+    // A conversation fork records lineage without granting delegation authority.
+    const sessionId = session.SessionId('main-conversation-branch')
+    const agentOptions = { provider: 'mock', model: 'qwen3-coder' }
+    if (typeof f.agent.session.readonlyView === 'function') {
+      const data = await f.agent.session.readonlyView().fork(sessionId, { at: seed.at(-1).seq, meta: { parentSession: f.agent.session.id } })
+      branch = await f.ctx.agents.createFromData(data, { agentOptions })
+    } else {
+      branch = await f.ctx.agents.create({
+        sessionId, seed, agentOptions, inheritedEventCount: session.SessionLogOffset(seed.length),
+        meta: { cwd: f.dir, parentSession: f.agent.session.id, isSeeded: true },
+      })
+    }
     assert.equal(branch.agent.session.header.parentSession, f.agent.session.id)
     assert.equal(branch.agent.session.header.origin, undefined)
     assert.equal(branch.agent.session.header.delegationDepth, undefined)

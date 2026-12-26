@@ -32,6 +32,10 @@ export interface HarnessOptions extends AgentOptions {
   /** Optional per-turn limit. Omission lets ordinary work continue until completion or cancellation. */
   maxSteps?: number
 }
+type RetryAction = { kind:'retry'; beforeResend?: () => Promise<void> } | undefined
+interface RequestDispatch {
+  waterfall(name: 'agent/request-error' | 'agent/request-finish', payload: object, next: () => Promise<undefined>): Promise<RetryAction>
+}
 type ModelStepResult = 'continue' | 'completed' | 'max-tokens' | { partialAnswer: string }
 const MAX_OUTPUT_CONTINUATIONS = 3
 
@@ -56,22 +60,24 @@ function turnFailureDiagnostic(error:unknown):LlmFailure {
 type PersistenceHandle = { header: any; inheritedEventCount: any; read(from:number,to?:number,options?:unknown):Promise<{events:SessionEvent[];eventState:any}>;
   append(events:readonly SessionEvent[]):Promise<void>;close():Promise<void> }
 
-type PublicationOptions = Pick<CreateAgentOptions, 'agentOptions' | 'setup' | 'signal'>
+type PublicationOptions = Pick<CreateAgentOptions, 'agentOptions' | 'setup' | 'signal'> & { finishEvents?: boolean }
 type DataOptions = PublicationOptions & { mode: 'create' | 'restore' }
 // The two prepare signatures belong to different DSH releases. Select the store
 // from the same module graph as the record writer before calling either one.
-type LegacySetup = Pick<CreateAgentOptions, 'meta' | 'seed' | 'inheritedEventCount'> & { eventState?: SessionSeedEventState }
+type LegacySetup = Pick<CreateAgentOptions, 'meta'> & { seed?: readonly SessionEvent[]; inheritedEventCount?: Session['inheritedEventCount'] } & { eventState?: SessionSeedEventState }
 interface LegacyStore {
   prepare(id: CreateAgentOptions['sessionId'], options: LegacySetup): Session
 }
 // Use the host's complete handoff contract when it declares one. Older SDKs
 // only type-check the implementation; their registry never calls this method.
-type WritableSessionData = AgentFactory extends { createFromData(...args: infer Args): unknown }
+type StartRequest = AgentFactory extends { start(owner: Context, request: infer R): unknown } ? R : never
+type WritableSessionData = [StartRequest] extends [never] ? PreviousSessionData : Extract<StartRequest, { kind: 'data' }>['data']
+type PreviousSessionData = AgentFactory extends { createFromData(...args: infer Args): unknown }
   ? Args[1] : { flush(): Promise<void>; close(): Promise<void> }
 interface DataRuntime {
   sessions: { prepare(data: WritableSessionData, options: Pick<DataOptions, 'mode'>): Session }
   sessionData: {
-    create(id: CreateAgentOptions['sessionId'], meta: CreateAgentOptions['meta'], options: CreateAgentOptions): Promise<WritableSessionData>
+    create(id: CreateAgentOptions['sessionId'], meta: CreateAgentOptions['meta'], options: PublicationOptions): Promise<WritableSessionData>
     open(id: ResumeAgentOptions['resumeSessionId'], options: { mode: 'write'; signal?: AbortSignal }): Promise<WritableSessionData>
   }
 }
@@ -138,7 +144,7 @@ export class KiokukoHarnessAgent implements Agent {
   readonly inbox: KiokukoInbox; readonly model: KiokukoHarnessModel; readonly options: HarnessOptions
   private readonly dispatch: ReturnType<typeof agentEvents>
   private driver: Promise<void>|undefined; private maintenance: Promise<unknown>|undefined; private abort: AbortController|undefined
-  private ready=false; private disposed=false; private wake=false; private turn=0; private step=0; private streamRevision=0
+  private ready=false; private disposed=false; private wakeRequested=false; private turn=0; private step=0; private streamRevision=0
   private claimedInputs:readonly UserMessage[]=[]
   private reasoningRecoveryTurn?: number
   private checkRestoredHeader: boolean
@@ -150,9 +156,8 @@ export class KiokukoHarnessAgent implements Agent {
   }
   private runtimeContextSeen=false
   private systemSeq:SessionSeq|undefined;private systemText:string|undefined
-  private attemptedProvider:string|undefined;private retryPolicy:import('@deepseek-ai/dsh-llm').ResolvedRetryPolicy|undefined
   constructor(private readonly ownerCtx:Context, readonly session:Session, options:HarnessOptions,
-    private readonly lifecycle:KiokukoHarnessLifecycle, seed:readonly SessionEvent[], callerCtx=ownerCtx) {
+    private readonly lifecycle:KiokukoHarnessLifecycle, seed:readonly SessionEvent[], callerCtx=ownerCtx, private readonly finishEvents=false) {
     const parent=scopeOf(callerCtx)
     this.id=session.id;this.options={...options};this.model=new KiokukoHarnessModel(session,this.options);this.scope=createScope(ownerCtx,this,parent?{parent}:{});this.ctx=this.scope.ctx
     this.dispatch=agentEvents(this.ctx,this);this.inbox=new KiokukoInbox(session,this.dispatch,seed)
@@ -203,11 +208,16 @@ export class KiokukoHarnessAgent implements Agent {
       // diagnostic and its absence never changes session state.
     }
   }
-  release() { clearCompletedGoal(this.ctx,this);this.ready=true;this.audit('lifecycle','ready');if(this.wake)this.start() }
+  release() { clearCompletedGoal(this.ctx,this);this.ready=true;this.audit('lifecycle','ready');if(this.wakeRequested)this.start() }
   send(message:UserMessage,target:'next-turn'|'next-step',wakeup:boolean) {
     if(this.disposed)throw new Error('Kiokuko agent is disposed')
     this.inbox.append(this.abort?.signal.aborted&&wakeup?'next-turn':target,message)
-    if(wakeup){this.wake=true;if(this.ready&&!this.maintenance)this.start()}
+    if(wakeup)this.wake()
+  }
+  wake() {
+    if(this.disposed||(!this.inbox.nextTurn.length&&!this.inbox.nextStep.length))return
+    this.wakeRequested=true
+    if(this.ready&&!this.maintenance)this.start()
   }
   followup(message:UserMessage) { this.send(message,'next-turn',true) }
   steer(message:UserMessage) { this.send(message,'next-step',true) }
@@ -218,8 +228,8 @@ export class KiokukoHarnessAgent implements Agent {
       if(options.keepInbox)this.inbox.discardClaimed(this.claimedInputs)
       else this.inbox.clear()
     } finally {
-      if(!options.keepInbox)this.wake=false
-      if(cause.kind==='disposed'){this.disposed=true;this.wake=false}
+      if(!options.keepInbox)this.wakeRequested=false
+      if(cause.kind==='disposed'){this.disposed=true;this.wakeRequested=false}
       this.audit('cancel',cause.kind);this.abort?.abort(cause)
     }
   }
@@ -228,19 +238,19 @@ export class KiokukoHarnessAgent implements Agent {
     if(this.driver||this.maintenance||this.disposed)throw new Error('Kiokuko agent is not idle')
     const abort=this.abort=new AbortController()
     let result:Promise<T>;try{result=Promise.resolve(task(abort.signal))}catch(error){result=Promise.reject(error)}
-    const settled=result.finally(()=>{if(this.abort===abort)this.abort=undefined;this.maintenance=undefined;if(this.wake&&this.ready&&!this.disposed)this.start()})
+    const settled=result.finally(()=>{if(this.abort===abort)this.abort=undefined;this.maintenance=undefined;if(this.wakeRequested&&this.ready&&!this.disposed)this.start()})
     this.maintenance=settled;return settled
   }
   private start() {
     if(this.driver||this.disposed||!this.ready||this.maintenance)return
-    this.wake=false
+    this.wakeRequested=false
     this.abort=new AbortController()
     // Install status synchronously; execution starts after this reservation.
     this.driver=Promise.resolve().then(()=>withoutInheritedTaskAuthority(()=>this.ownerCtx.agents.withInitiator(this,()=>this.drain())))
       .catch(()=>{ /* The durable turn/end contains failure; notifications below preserve diagnosis. */ })
       .finally(()=>{this.driver=undefined;this.abort=undefined;this.dispatch.emit('agent/status',{status:'idle'});
         this.lifecycle.becameIdle(this);(this.ctx.emit as Function)('agent/idle',{agent:this});
-        if(this.wake&&!this.disposed)this.start()})
+        if(this.wakeRequested&&!this.disposed)this.start()})
     this.dispatch.emit('agent/status',{status:'running'})
   }
   private async drain() {
@@ -248,7 +258,7 @@ export class KiokukoHarnessAgent implements Agent {
     do {
       // Keep the controller reserved by start(): Stop may already have aborted
       // it. Only later turns consume their wake and reserve a fresh controller.
-      if(!firstTurn)this.wake=false
+      if(!firstTurn)this.wakeRequested=false
       firstTurn=false
       this.abort??=new AbortController();this.turn++;this.step=0
       this.session.append('turn/start',{turn:this.turn});this.audit('turn','start')
@@ -298,7 +308,7 @@ export class KiokukoHarnessAgent implements Agent {
               if(decision.kind==='reject'&&!handled&&!signal.aborted) {
                 // Do not park a spent Goal reservation ahead of fresh human input.
                 // Internal intake rejections still retain their original claims.
-                this.wake=discardRejectedGoalRounds(this,payload.messages)||this.wake
+                this.wakeRequested=discardRejectedGoalRounds(this,payload.messages)||this.wakeRequested
               }
             }
             signal.throwIfAborted()
@@ -307,7 +317,7 @@ export class KiokukoHarnessAgent implements Agent {
             if(first&&ordinary.length)this.inbox.splice('next-turn',0,ordinary.length,[])
             if(steering.length)this.inbox.splice('next-step',0,steering.length,[])
             // A consumed steer is no longer pending work; later queued input keeps its wake.
-            if(!this.inbox.nextTurn.length&&!this.inbox.nextStep.length)this.wake=false
+            if(!this.inbox.nextTurn.length&&!this.inbox.nextStep.length)this.wakeRequested=false
             if(decision.kind==='reject'){reason={kind:'blocked'};blocked=true;this.audit('intake','handoff');break}
             if(first&&!decision.messages.length)break
           } finally {this.claimedInputs=[]}
@@ -367,9 +377,9 @@ export class KiokukoHarnessAgent implements Agent {
         this.session.append('turn/end',{turn:this.turn,reason});this.audit('turn','result')
         clearCompletedGoal(this.ctx,this)
       }
-      if(blocked||signal.aborted&&!this.wake)break
+      if(blocked||signal.aborted&&!this.wakeRequested)break
       this.abort=undefined
-    } while(!this.disposed&&(this.wake||this.inbox.nextTurn.length>0))
+    } while(!this.disposed&&(this.wakeRequested||this.inbox.nextTurn.length>0))
   }
   /** Native pre-step pressure reads the last durable header before new input is claimed. */
   private async prepareCompactionBudget(selection: Readonly<ModelSelection>, signal: AbortSignal) {
@@ -419,7 +429,11 @@ export class KiokukoHarnessAgent implements Agent {
       ??this.projectRuntimeContext(assembly?renderContextSections(assembly):[])??this.retainedRuntimeContext()
     // Accepted input must survive even provider/prompt preparation failure.
     for(const message of messages)this.commitInput(message)
-    for(;;){try{return await this.requestAttempt(signal,assembly,modelSelection,toolSet,snapshot)}catch(error){
+    for(;;){try{
+      const result=await this.requestAttempt(signal,assembly,modelSelection,toolSet,snapshot)
+      if(result!=='retry')return result
+      this.audit('model','retry')
+    }catch(error){
       if(signal.aborted||!(error instanceof LlmError))throw error
       if (error.code === 'REASONING_LOOP') {
         if (this.reasoningRecoveryTurn === this.turn || this.inbox.nextTurn.length || this.inbox.nextStep.length) throw error
@@ -431,15 +445,12 @@ export class KiokukoHarnessAgent implements Agent {
         this.audit('model','retry')
         continue
       }
-      const recovery=await this.dispatch.waterfall('agent/request-error',{turn:this.turn,step:this.step,provider:this.attemptedProvider??'',failure:error.failure,retryPolicy:this.retryPolicy,signal},async()=>undefined)
-      if(recovery?.kind!=='retry')throw error
-      this.audit('model','retry')
+      throw error
     }}
   }
-  private async requestAttempt(signal:AbortSignal,assembly:any,modelSelection:Readonly<ModelSelection>,toolSet?:any,snapshot?:UserMessage):Promise<ModelStepResult> {
+  private async requestAttempt(signal:AbortSignal,assembly:any,modelSelection:Readonly<ModelSelection>,toolSet?:any,snapshot?:UserMessage):Promise<ModelStepResult | 'retry'> {
     const proposed:LlmCallConfig={...modelSelection,...(this.options.maxTokens?{maxTokens:this.options.maxTokens}:{})}
     const config=await this.dispatch.waterfall('agent/request',{turn:this.turn,step:this.step,signal},async()=>proposed)
-    this.attemptedProvider=config.provider;this.retryPolicy=undefined
     let boundedDefault = false
     const prepared=await this.ctx.llm.prepareCall(config,signal,(controls,model)=>{
       configureAutoCompaction(automaticCompactor(this), model)
@@ -449,7 +460,6 @@ export class KiokukoHarnessAgent implements Agent {
       boundedDefault = true
       return { ...controls, maxTokens }
     })
-    this.retryPolicy=prepared.retryPolicy
     const tools=assembly?.tools??[]
     // Preserve which native definitions this request actually admitted. The
     // host's live view removes revoked/replaced registrations during streaming.
@@ -466,7 +476,21 @@ export class KiokukoHarnessAgent implements Agent {
     await this.ctx.sessions.flush(this.session)
     const assembler=new BlockAssembler(),accumulator=new AssistantStreamAccumulator(),revision=++this.streamRevision
     const attemptId=`kiokuko:${this.id}:${this.turn}:${this.step}:${revision}` as any
-    let count=0,settled=false
+    const startTime=Date.now()
+    const finishRequest = async (reason: typeof assembler.finish) => {
+      const common = { turn:this.turn, step:this.step, retryPolicy:prepared.retryPolicy, signal }
+      // DSH 0.4 reports every finished attempt. Earlier hosts only handle failures.
+      const dispatch = this.dispatch as RequestDispatch
+      const action = this.finishEvents
+        ? await dispatch.waterfall('agent/request-finish', { ...common, attemptId, config:prepared.config, reason,
+            ...(assembler.usage && { usage:assembler.usage }), startTime, endTime:Math.max(startTime,Date.now()) }, async()=>undefined)
+        : reason.kind === 'error' || reason.kind === 'aborted'
+          ? await dispatch.waterfall('agent/request-error', { ...common, provider:config.provider, failure:reason.failure }, async()=>undefined)
+          : undefined
+      signal.throwIfAborted()
+      return action
+    }
+    let count=0,settled=false,notified=false
     this.audit('model','start');this.dispatch.emit('agent/assistant-stream',{frame:{type:'start',attemptId,revision,turn:this.turn,step:this.step}})
     try {
       const history=projectRequestSourceMessages(this,projectRuntimeContextMessages(this.session.deriveMessages()));history.forEach(message=>deepFreeze(message));Object.freeze(history)
@@ -499,6 +523,16 @@ export class KiokukoHarnessAgent implements Agent {
           throw llmError(message,'INCOMPLETE_ASSISTANT_RESPONSE')
         }
       }
+      notified=true
+      const action=await finishRequest(finish)
+      if(action?.kind==='retry'){
+        const event=this.session.append('assistant/attempt',{turn:this.turn,step:this.step,stream})
+        settled=true
+        this.dispatch.emit('agent/assistant-stream',{frame:{type:'end',attemptId,revision,index:count,outcome:{kind:'committed',eventType:event.type,seq:event.seq}}})
+        await action.beforeResend?.()
+        signal.throwIfAborted()
+        return 'retry'
+      }
       const event=content.length?this.session.append('assistant/message',{turn:this.turn,step:this.step,message:assembler.message({provider:prepared.config.provider,model:prepared.config.model,...(assembler.replayState?{replayState:assembler.replayState}:{})}),stream,...(assembler.usage?{usage:assembler.usage}:{})},{surfaceOp:'append'}):this.session.append('assistant/attempt',{turn:this.turn,step:this.step,stream})
       settled=true;this.dispatch.emit('agent/assistant-stream',{frame:{type:'end',attemptId,revision,index:count,outcome:{kind:'committed',eventType:event.type as 'assistant/message'|'assistant/attempt',seq:event.seq}}})
       this.audit('model','result')
@@ -518,7 +552,16 @@ export class KiokukoHarnessAgent implements Agent {
       if(!settled){const content=assembler.interruptedBlocks(),stream=[...accumulator.snapshot()]
         const event=signal.aborted&&content.length?this.session.append('assistant/message',{turn:this.turn,step:this.step,message:createAssistantMessage({content,source:{provider:prepared.config.provider,model:prepared.config.model,...(assembler.replayState?{replayState:assembler.replayState}:{})}}),stream,interrupted:true},{surfaceOp:'append'}):this.session.append('assistant/attempt',{turn:this.turn,step:this.step,stream})
         this.dispatch.emit('agent/assistant-stream',{frame:{type:'end',attemptId,revision,index:count,outcome:{kind:'committed',eventType:event.type as 'assistant/message'|'assistant/attempt',seq:event.seq}}})}
-      this.audit('model',signal.aborted?'cancel':'error');throw error
+      this.audit('model',signal.aborted?'cancel':'error')
+      if(!notified&&!signal.aborted&&error instanceof LlmError&&error.code!=='REASONING_LOOP'){
+        const action=await finishRequest({kind:assembler.finish.kind==='aborted'?'aborted':'error',failure:error.failure})
+        if(action?.kind==='retry'){
+          await action.beforeResend?.()
+          signal.throwIfAborted()
+          return 'retry'
+        }
+      }
+      throw error
     }
   }
   private async executeTool(call:ToolCallBlock,signal:AbortSignal,toolSet?:any,admittedTools?:ReadonlySet<string>) {
@@ -582,7 +625,20 @@ export class KiokukoAgentFactory implements AgentFactory {
   readonly lifecycle=new KiokukoHarnessLifecycle()
   private readonly handles=new Set<AgentHandle>();private closed=false
   constructor(private readonly ctx:Context,private readonly defaults:HarnessOptions={}) {}
-  async createAgent(ownerCtx:Context,options:CreateAgentOptions):Promise<AgentHandle> {
+  async start(ownerCtx: Context, request: PublicationOptions & (
+    | { kind: 'create'; sessionId: Session['id']; meta?: CreateAgentOptions['meta'] }
+    | { kind: 'resume'; sessionId: Session['id'] }
+    | { kind: 'data'; data: WritableSessionData }
+  )): Promise<AgentHandle> {
+    const { signal } = request
+    if (request.kind === 'resume' && !this.ctx.get('sessionPersistence', false)) throw new Error('Kiokuko resume requires the DSH session persistence service')
+    const runtime = this.ctx as Context & DataRuntime
+    const data = request.kind === 'data' ? request.data
+      : request.kind === 'resume' ? await runtime.sessionData.open(request.sessionId, { mode: 'write', ...(signal && { signal }) })
+      : await runtime.sessionData.create(request.sessionId, { ...request.meta }, { ...(signal && { signal }) })
+    return this.createFromData(ownerCtx, data, { ...request, finishEvents: true, mode: request.kind === 'resume' ? 'restore' : 'create' })
+  }
+  async createAgent(ownerCtx:Context,options:CreateAgentOptions & LegacySetup):Promise<AgentHandle> {
     if (separateSessionStore) {
       const data = await (this.ctx as Context & DataRuntime).sessionData.create(options.sessionId, options.meta, options)
       return this.createFromData(ownerCtx, data, { ...options, mode: 'create' })
@@ -630,7 +686,7 @@ export class KiokukoAgentFactory implements AgentFactory {
     const previous=source==='resume'?session.requestHeader():undefined
     const restored:AgentOptions=previous?{provider:previous.config.provider,model:previous.config.model,
       ...(previous.adapterDefaults?.reasoningEffort!==true&&previous.config.reasoningEffort?{reasoningEffort:previous.config.reasoningEffort}:{})}:{}
-    const agent=new KiokukoHarnessAgent(this.ctx,session,{...this.defaults,...restored,...options.agentOptions},this.lifecycle,seed,ownerCtx)
+    const agent=new KiokukoHarnessAgent(this.ctx,session,{...this.defaults,...restored,...options.agentOptions},this.lifecycle,seed,ownerCtx,options.finishEvents)
     let detachAgent:(()=>void)|undefined,detachSession:(()=>void)|undefined,disposing:Promise<void>|undefined
     const dispose=()=>disposing??=(async()=>{
       abort.abort(new Error('Kiokuko agent owner disposed'))

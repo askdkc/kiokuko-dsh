@@ -1,10 +1,11 @@
+import { onNativeServiceEvent, onRequestFailure } from '../../../src/dsh/host-adapter/native-events.js'
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import {readFile} from 'node:fs/promises'
 import YAML from 'yaml'
 import { Context } from '@deepseek-ai/cordis'
 import Agents, { type AgentHandle } from '@deepseek-ai/dsh-agent'
-import { sessionDataInjection, sessionPlugins } from '../helpers/session-runtime.js'
+import { createSeededAgent, sessionDataInjection, sessionPlugins } from '../helpers/session-runtime.js'
 import { SessionId } from '@deepseek-ai/dsh-session'
 import Projections from '@deepseek-ai/dsh-session-projection'
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
@@ -298,7 +299,7 @@ test('provider recovery uses the DSH request-error contract without duplicating 
   const f=await fixture();let first=true,recovered=0
   try {
     f.ctx.on('llm/stream',async function*(options,next){if(first){first=false;yield{type:'finish' as const,reason:{kind:'error' as const,failure:{code:'RATE_LIMIT',message:'Fixture provider unavailable'}}};return}yield*next()})
-    f.ctx.on('agent/request-error',async(event,next)=>{assert.equal(event.failure.code,'RATE_LIMIT');recovered++;return{kind:'retry'}})
+    onRequestFailure(f.ctx,async(event,next)=>{assert.equal(event.failure.code,'RATE_LIMIT');recovered++;return{kind:'retry'}})
     const {agent}=await f.ctx.agents.create({sessionId:SessionId('kiokuko-provider-recovery')})
     agent.followup(createUserMessage({content:[{type:'text',text:'Continue after a transient provider failure'}],source:{kind:'user'}}))
     await agent.whenIdle()
@@ -315,7 +316,7 @@ test('custom provider failure facts reach recovery, notifications and durable tu
     const failure = { message: 'Provider-specific rejection', code: 'CUSTOM_PROVIDER_FAILURE', status: 503, providerRetryAfterMs: 1250 }
     const recoveries: unknown[] = [], errors: unknown[] = []
     f.ctx.on('llm/stream', async function* () { yield { type: 'finish', reason: { kind: 'error', failure } } })
-    f.ctx.on('agent/request-error', async (event, next) => { recoveries.push(event.failure); return next() })
+    onRequestFailure(f.ctx, async (event, next) => { recoveries.push(event.failure); return next() })
     f.ctx.on('agent/error', event => { assert.ok(event.error instanceof LlmError); errors.push(event.error.failure) })
     const { agent } = await f.ctx.agents.create({ sessionId: SessionId('kiokuko-custom-provider-failure') })
     agent.followup(createUserMessage({ content: [{ type: 'text', text: 'Keep the provider diagnosis.' }], source: { kind: 'user' } }))
@@ -650,7 +651,7 @@ test('provider failure retains retry and request identity facts at the request-e
   const f=await fixture();let observed:any
   try{
     f.ctx.on('llm/stream',async function*(){yield{type:'finish' as const,reason:{kind:'error' as const,failure:{code:'RATE_LIMIT',message:'Bounded fixture failure',status:429,providerRetryAfterMs:12,requestId:'fixture-request' as any}}}})
-    f.ctx.on('agent/request-error',async(event,next)=>{observed=event.failure;return next()})
+    onRequestFailure(f.ctx,async(event,next)=>{observed=event.failure;return next()})
     const handle=await f.ctx.agents.create({sessionId:SessionId('provider-failure-facts')})
     handle.agent.followup(createUserMessage({content:[{type:'text',text:'Observe the failure without retry'}],source:{kind:'user'}}));await handle.agent.whenIdle()
     assert.equal(observed.status,429);assert.equal(observed.providerRetryAfterMs,12);assert.equal(observed.requestId,'fixture-request')
@@ -761,7 +762,7 @@ test('runtime context changes, clears once, and is restored after compaction and
     const sessionId = handle.agent.session.id
     const seed = structuredClone(handle.agent.session.snapshotEvents())
     await handle.dispose()
-    handle = await f.ctx.agents.create({ sessionId, seed })
+    handle = await createSeededAgent(f.ctx, sessionId, seed)
     await send()
     assert.equal(snapshots().length, 5, 'Resume reuses the snapshot still retained in the native surface')
   } finally { disposeContext(); await handle?.dispose(); await f.close() }
@@ -791,7 +792,7 @@ for (const timing of ['admission', 'retry'] as const) test(`runtime context surv
         if (++attempts === 1) { yield { type: 'finish', reason: { kind: 'error', failure: { code: 'CONTEXT_LENGTH', message: 'Compact before retry.' } } }; return }
         yield* next()
       })
-      f.ctx.on('agent/request-error', async () => { compact(); return { kind: 'retry' } })
+      onRequestFailure(f.ctx, async () => { compact(); return { kind: 'retry' } })
     }
     await send()
     const request = f.requests.at(-1) as any
@@ -942,7 +943,7 @@ test('50 changing runtime snapshots keep one current frame in requests and all o
     assert.equal(events.filter((event: any) => event.type === 'turn/end').at(-1).data.reason.kind, 'completed')
     const sessionId = handle.agent.session.id, seed = structuredClone(events)
     await handle.dispose()
-    handle = await f.ctx.agents.create({ sessionId, seed })
+    handle = await createSeededAgent(f.ctx, sessionId, seed)
     handle.agent.followup(createUserMessage({ content: [{ type: 'text', text: 'Continue after resume.' }], source: { kind: 'user' } }))
     await handle.agent.whenIdle()
     assert.equal(requests, 52)
@@ -1028,7 +1029,7 @@ test('legacy resume retires fifty interleaved snapshots before real token pressu
     await f.ctx.plugin(BasicCompaction, { auto: true, thresholdRatio: 0.8, headroomTokens: 0, retainTokens: 20, maxTokens: 32 })
     let summaries = 0
     f.ctx.on('llm/stream', async function* (request, next) { if (request.purpose === 'compaction') summaries++; yield* next() })
-    handle = await f.ctx.agents.create({ sessionId: SessionId('legacy-interleaved'), seed })
+    handle = await createSeededAgent(f.ctx, SessionId('legacy-interleaved'), seed)
     const session = handle.agent.session
     const count = () => session.deriveMessages().filter((m: any) => m.role === 'user' && m.source.kind === 'runtime-context').length
     assert.equal(count(), 1)
@@ -1040,7 +1041,7 @@ test('legacy resume retires fifty interleaved snapshots before real token pressu
     // Replay a partially persisted normalization, then finish the remaining nodes.
     const partial = structuredClone(session.snapshotEvents().slice(0, seed.length + 17))
     await handle.dispose()
-    handle = await f.ctx.agents.create({ sessionId: SessionId('legacy-interleaved'), seed: partial })
+    handle = await createSeededAgent(f.ctx, SessionId('legacy-interleaved'), partial)
     assert.equal(handle.agent.session.deriveMessages().filter((m: any) => m.source?.kind === 'runtime-context').length, 1)
     handle.agent.followup(createUserMessage({ source: { kind: 'user' }, content: [{ type: 'text', text: 'Resume without unnecessary compaction.' }] }))
     await handle.agent.whenIdle()
@@ -1217,6 +1218,7 @@ test('a switch prices the destination while preserving the source summary policy
     await f.ctx.plugin(TokenMeter)
     const source = { provider: 'harness-fixture', model: 'contract-model', headroomTokens: 4096, maxTokens: 1234 }
     await f.ctx.plugin(BasicCompaction, { modelPolicies: [source] })
+    const resolvedSource = f.ctx.get('compaction', false).config.modelPolicies[0]
     f.ctx.llm.registerAdapter(['small'], new class extends LlmAdapter {
       override async resolveModel(provider: string, model: string) {
         return { provider, id: model, name: model, context: { contextWindow: 32768 }, defaultMaxTokens: 2048 }
@@ -1237,7 +1239,8 @@ test('a switch prices the destination while preserving the source summary policy
     assert.equal((f.requests[2] as any)?.purpose, 'compaction')
     assert.equal((f.requests[2] as any)?.maxTokens, source.maxTokens)
     assert.deepEqual(f.ctx.get('compaction', false).config.modelPolicies, [
-      source, { provider: 'small', model: 'contract-model', headroomTokens: 1310, maxTokens: 2048 },
+      resolvedSource, { provider: 'small', model: 'contract-model', headroomTokens: 1310, maxTokens: 2048,
+        ...(f.ctx.get('compaction', false).config.minSummaryTokens > 2048 && { minSummaryTokens: 2048 }) },
     ])
   } finally { await f.close() }
 })
@@ -1272,7 +1275,7 @@ for (const defaultMaxTokens of [96_001, 128_000]) for (const resume of [false, t
       const seed = handle.agent.session.snapshotEvents().map(event => event.type === 'request/header'
         ? { ...event, data: { ...event.data, header: { ...event.data.header, config: { ...event.data.header.config, maxTokens: defaultMaxTokens }, adapterDefaults: { maxTokens: true as const } } } } : event)
       await handle.dispose()
-      handle = await f.ctx.agents.create({ ...options, seed })
+      handle = await createSeededAgent(f.ctx, options.sessionId, seed, options.agentOptions)
     }
     const { agent } = handle
     agent.followup(stopRaceMessage('Continue the research.'))
@@ -1351,3 +1354,44 @@ for (const scenario of ['no progress', 'limit', 'stop'] as const) {
     } finally { await f.close() }
   })
 }
+
+test('wake drains injected input once and ignores an empty inbox', async () => {
+  const f = await fixture()
+  try {
+    const { agent } = await f.ctx.agents.create({ sessionId: SessionId('wake-injected') })
+    const harness = agent as KiokukoHarnessAgent
+    harness.wake()
+    assert.equal(agent.status, 'idle')
+    agent.inject(stopRaceMessage('Run once'))
+    assert.equal(agent.status, 'idle')
+    harness.wake()
+    await agent.whenIdle()
+    harness.wake()
+    await agent.whenIdle()
+    assert.equal(f.requests.length, 1)
+    assert.equal(agent.session.snapshotEvents().filter(e => e.type === 'turn/start').length, 1)
+  } finally { await f.close() }
+})
+
+test('request-finish logs a discarded answer before preparing its resend', { skip: !('start' in Agents.prototype) }, async () => {
+  const f = await fixture()
+  try {
+    const attempts: string[] = []
+    let prepared = false
+    onNativeServiceEvent(f.ctx, 'agent/request-finish', async (event, next) => {
+      attempts.push(event.attemptId)
+      assert.equal(event.reason.kind, 'stop')
+      if (attempts.length > 1) return next()
+      return { kind: 'retry', beforeResend: async () => {
+        assert.equal(event.agent.session.snapshotEvents().at(-1).type, 'assistant/attempt')
+        prepared = true
+      } }
+    })
+    const { agent } = await f.ctx.agents.create({ sessionId: SessionId('retry-finished') })
+    agent.followup(stopRaceMessage('Try again'))
+    await agent.whenIdle()
+    assert.equal(prepared, true)
+    assert.equal(new Set(attempts).size, 2)
+    assert.equal(agent.session.snapshotEvents().filter(e => e.type === 'assistant/message').length, 1)
+  } finally { await f.close() }
+})

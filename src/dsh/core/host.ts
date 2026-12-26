@@ -1,3 +1,4 @@
+import { onRequestFailure } from '../host-adapter/native-events.js'
 import { toolSchemas, hasToolSchemas } from '../tool-registry.js'
 import { CODING_LOOP_SKILLS } from '../standard-skills.js'
 import { ownedExplanationCalls } from '../explanation-provenance.js'
@@ -2140,8 +2141,7 @@ export async function mountCore(
           },
           { prepend: true },
         )
-        const retryMemory = agent.ctx.on(
-          'agent/request-error',
+        const retryMemory = onRequestFailure(agent.ctx,
           async (event: any, next: () => Promise<any>) => {
             const action = memoryFence.retry(event)
             return action === undefined ? next() : action

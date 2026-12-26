@@ -1,3 +1,4 @@
+import { onRequestFailure } from '../../../src/dsh/host-adapter/native-events.js'
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { resolve } from 'node:path'
@@ -65,7 +66,7 @@ for (const decision of ['retry', 'decline', 'exhausted'] as const) {
         execute: async (args: { id: string }) => { executions.push(args.id); return args.id },
       })
       // Code-sensitive host policy double; factory must not create its own retry loop.
-      f.ctx.on('agent/request-error', async (event, next) => {
+      onRequestFailure(f.ctx, async (event, next) => {
         failures.push(event.failure); policies.push(event.retryPolicy)
         if (decision !== 'decline' && event.retryPolicy?.mode === 'normal' && event.retryPolicy.retryableCodes.includes(event.failure.code) && retries < event.retryPolicy.maxRetries) {
           retries++; return { kind: 'retry' }
@@ -106,7 +107,7 @@ for (const scenario of [
     const failures: LlmFailure[] = []
     const f = await fixture(async function* () { requests++; yield { type: 'finish', reason: { kind: scenario.kind, failure: scenario.failure } } })
     try {
-      f.ctx.on('agent/request-error', async (event, next) => {
+      onRequestFailure(f.ctx, async (event, next) => {
         failures.push(event.failure)
         if (event.failure.code === 'TRANSPORT' && requests < 2) return { kind: 'retry' }
         return next()
@@ -132,7 +133,7 @@ test('native cancellation bypasses transport retry and keeps interrupted stream'
     yield { type: 'finish', reason: { kind: 'error', failure } }
   })
   try {
-    f.ctx.on('agent/request-error', async () => { recoveries++; return { kind: 'retry' } })
+    onRequestFailure(f.ctx, async () => { recoveries++; return { kind: 'retry' } })
     agent = (await f.ctx.agents.create({ sessionId: SessionId('transport-native-cancel') })).agent
     agent.followup(createUserMessage({ content: [{ type: 'text', text: 'Begin the request.' }], source: { kind: 'user' } }))
     await agent.whenIdle()

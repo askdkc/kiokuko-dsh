@@ -1,3 +1,4 @@
+import { onRequestFailure } from './native-events.js'
 import { hasToolSchemas } from '../tool-registry.js'
 import { ownedExplanationCalls } from '../explanation-provenance.js'
 import { auxiliaryDatabase } from '../auxiliary-database.js'
@@ -125,7 +126,7 @@ export function createRouting({
           ...(item.prepared.intake.profile.constraints ? { constraints: item.prepared.intake.profile.constraints } : {}) } } : { sessionId: agent.session?.id }
     })
     const memoryFence = new MemoryRequestFence()
-    const disposeRetry = onNativeEvent(agent.ctx, 'agent/request-error', async (event: any, next: () => Promise<any>) => {
+    const disposeRetry = onRequestFailure(agent.ctx, async (event: any, next: () => Promise<any>) => {
       const action = memoryFence.retry(event)
       return action === undefined ? next() : action
     }, { prepend: true })

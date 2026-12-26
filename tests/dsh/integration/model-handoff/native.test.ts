@@ -29,7 +29,8 @@ for (const [layaMode, parentSession] of [[undefined, undefined], ['off', undefin
   for (const plugin of [llm, ...await sessionServiceModules(sessions), projection, prompt, tools, registry, meter]) fibers.push(await ctx.plugin(plugin.default, plugin === prompt ? { persona: '' } : undefined))
   await mountNativeExecutor(ctx, process.env.KIOKUKO_DSH_PACKAGE_ROOT!, fibers)
     fibers.push(await ctx.plugin(loop.default, { agents: [] }))
-  fibers.push(await ctx.plugin(compaction.default, { auto: false }))
+  // Isolate the summary from DSH 0.4’s optional verbatim recent-message excerpt.
+  fibers.push(await ctx.plugin(compaction.default, { auto: false, quoteTokens: 0 }))
   ctx.llm.registerAdapter(['mock'], adapter)
   const d = decisions({ ...(layaMode ? { decisionConfig: TypedDecisionsConfig.parse({ provider: 'laya-coreml', 'laya-coreml': { model: 'aac6fef/laya-multilingual-coreml', runtimeFingerprint: `sha256:${'a'.repeat(64)}`, compaction: { mode: layaMode } } }), preflight: async () => {} } : {}), evaluate: async batch => ({ provider: 'fixture', requestedModel: 'fixture', policyVersion: 'fixture',
     answers: batch.questions.map(q => ({ id: q.id, status: 'selected', choiceId: q.id === 'fruit' ? 'apple' : layaMode ? 'lossless' : 'shorten' })) }) })

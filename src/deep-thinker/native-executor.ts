@@ -1,3 +1,4 @@
+import { onRequestFailure } from '../dsh/host-adapter/native-events.js'
 import type { DshSpawnBackend } from '../dsh/orchestration/managed-agent-executor.js'
 import type { RoutableAgent } from '../dsh/model-routing.js'
 import { ManagedAgentExecutor, spawnRestrictionMode } from '../dsh/orchestration/managed-agent-executor.js'
@@ -40,7 +41,7 @@ export class DeepNativeExecutor implements DeepExecution {
   constructor(readonly store: DeepStore, readonly backend: DshSpawnBackend | undefined, ctx: DeepNativeContext) {
     this.#managed = new ManagedAgentExecutor(backend)
     this.#disposers.push(ctx.on('agent/created', ({ agent }: { agent: DeepNativeAgent }) => this.created(agent), { global: true, prepend: true }))
-    this.#disposers.push(ctx.on('agent/request-error', (event: { agent: object }, next: () => unknown) => this.isChild(event.agent) ? undefined : next(), { global: true, prepend: true }))
+    this.#disposers.push(onRequestFailure(ctx, (event: { agent: object }, next: () => unknown) => this.isChild(event.agent) ? undefined : next(), { global: true, prepend: true }))
     this.#disposers.push(ctx.on('llm/stream', (options: Record<string, unknown>, next: () => AsyncIterable<unknown>) => this.#stream(options, next), { global: true, prepend: true }))
   }
   setParent(runId: string, agent: DeepNativeAgent): void { this.#parents.set(runId, agent); this.#rootRuns.set(agent, runId) }
@@ -73,7 +74,7 @@ export class DeepNativeExecutor implements DeepExecution {
       const { reasoningEffort: _inherited, ...base } = result
       return { ...base, ...binding.model, maxTokens: binding.state.configuration.budget.maxOutputTokensPerRequest }
     }, { prepend: true })
-    scope.on('agent/request-error', (event: {failure:unknown}) => { binding.failure = event.failure; return undefined }, { prepend: true })
+    onRequestFailure(scope, (event: {failure:unknown}) => { binding.failure = event.failure; return undefined }, { prepend: true })
     scope.on('llm/stream', (options: Record<string, unknown>, next: () => AsyncIterable<unknown>) => {
       if (options.sessionId !== agent.session!.id) throw new Error('Deep requires Session identity on every native stream')
       return next()

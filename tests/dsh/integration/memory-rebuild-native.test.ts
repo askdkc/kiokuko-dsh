@@ -1,3 +1,4 @@
+import { onRequestFailure } from '../../../src/dsh/host-adapter/native-events.js'
 import { sessionServiceModules } from '../helpers/session-modules.mjs'
 import assert from 'node:assert/strict'
 import test from 'node:test'
@@ -86,7 +87,7 @@ for (const mode of ['core', 'adapter'] as const) for (const [changes, timing] of
       ctx.llm.registerAdapter(['memory-race'], new Provider())
       ctx.on('agent/error', (event: any) => errors.push(event.error))
       const agent = (await ctx.agents.create({ sessionId: session.SessionId('memory-race'), agentOptions: { provider: 'memory-race', model: 'fixed' }, meta: { cwd: root } })).agent
-      agent.ctx.on('agent/request-error', (event: any, next: () => unknown) => { failures.push(event.failure?.code); return next() }, { prepend: true })
+      onRequestFailure(agent.ctx, (event: any, next: () => unknown) => { failures.push(event.failure?.code); return next() }, { prepend: true })
       const turn = async () => { agent.followup(llm.createUserMessage({ source: { kind: 'user' }, content: [{ type: 'text', text: 'RACEWORDS の内容を説明して。' }] })); await agent.whenIdle(); assert.deepEqual(errors, []) }
       await turn()
       assert.match(JSON.stringify(requests.at(-1).messages), /RACEWORDS original fact/)
